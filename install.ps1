@@ -36,7 +36,8 @@ else {
 # 3) google-colab-cli
 $py = Get-Command python -ErrorAction SilentlyContinue
 if (-not $py) { $py = Get-Command py -ErrorAction SilentlyContinue }
-if (Get-Command colab -ErrorAction SilentlyContinue) { Ok 'colab-cli já instalado' }
+$colabUser = if ($py) { Join-Path (& $py.Source -c "import sysconfig;print(sysconfig.get_path('scripts','nt_user'))") 'colab.exe' } else { '' }
+if ((Get-Command colab -ErrorAction SilentlyContinue) -or ($colabUser -and (Test-Path $colabUser))) { Ok 'colab-cli já instalado' }
 else {
   if (Get-Command uv -ErrorAction SilentlyContinue) { Say 'Instalando google-colab-cli (uv)'; uv tool install google-colab-cli }
   elseif ($py) {
@@ -57,7 +58,8 @@ else { Say 'Instalando Bun (https://bun.sh)'; Invoke-RestMethod https://bun.sh/i
 
 # 5) skill
 Say "Copiando a skill para $Dest"
-if (Test-Path $Dest) { $bk = "$Dest.bak-$(Get-Date -Format yyyyMMddHHmmss)"; Move-Item $Dest $bk; Warn "versão anterior salva em $bk" }
+# backup por CÓPIA e instalação por cima (a pasta pode estar em uso por outro agente e não pode ser renomeada)
+if (Test-Path $Dest) { $bk = Join-Path $HOME ".colab-control\backups\colab-$(Get-Date -Format yyyyMMddHHmmss)"; New-Item -ItemType Directory -Force (Split-Path $bk) | Out-Null; Copy-Item -Recurse $Dest $bk; Warn "versão anterior copiada para $bk" }
 New-Item -ItemType Directory -Force $Dest | Out-Null
 Copy-Item -Recurse -Force (Join-Path $Src 'skill\*') $Dest
 Ok 'skill instalada'

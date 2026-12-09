@@ -19,7 +19,8 @@ if [ -z "$SRC" ] || [ ! -f "$SRC/skill/SKILL.md" ]; then
 fi
 
 # 2) google-colab-cli
-if command -v colab >/dev/null 2>&1; then ok "colab-cli já instalado ($(colab version 2>/dev/null | tail -1))"
+. "$SRC/skill/scripts/_env.sh"   # acha o colab mesmo fora do PATH (pasta de scripts do Python, ~/.local/bin)
+if [ "$COLAB_EXE" != colab ] || command -v colab >/dev/null 2>&1; then ok "colab-cli já instalado ($COLAB_EXE)"
 else
   say "Instalando google-colab-cli"
   if command -v uv >/dev/null 2>&1; then uv tool install google-colab-cli
@@ -38,7 +39,9 @@ else say "Instalando Bun (https://bun.sh)"; curl -fsSL https://bun.sh/install | 
 
 # 4) skill
 say "Copiando a skill para $DEST"
-if [ -d "$DEST" ]; then BK="$DEST.bak-$(date +%Y%m%d%H%M%S)"; mv "$DEST" "$BK"; warn "versão anterior salva em $BK"; fi
+# backup por CÓPIA e instalação por cima (no Windows a pasta pode estar em uso e não pode ser renomeada;
+# arquivos extras que outros agentes deixaram na pasta são preservados)
+if [ -d "$DEST" ]; then BK="$HOME/.colab-control/backups/colab-$(date +%Y%m%d%H%M%S)"; mkdir -p "$(dirname "$BK")"; cp -R "$DEST" "$BK"; warn "versão anterior copiada para $BK"; fi
 mkdir -p "$DEST"; cp -R "$SRC/skill/." "$DEST/"; chmod +x "$DEST"/scripts/*.sh 2>/dev/null || true
 ok "skill instalada"
 
