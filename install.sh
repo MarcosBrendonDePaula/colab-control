@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Instalador do Colab Control (Linux, macOS e Git Bash no Windows).
+#   curl -fsSL https://raw.githubusercontent.com/MarcosBrendonDePaula/colab-control/main/install.sh | bash
+# ou, dentro do repositório clonado:  bash install.sh
+# O que faz: instala o google-colab-cli e o Bun (se faltarem) e copia a skill para ~/.claude/skills/colab.
+set -euo pipefail
+REPO="MarcosBrendonDePaula/colab-control"; BRANCH="${COLAB_CONTROL_BRANCH:-main}"
+DEST="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}/colab"
+say() { printf '\033[1;33m==>\033[0m %s\n' "$*"; }
+ok() { printf '\033[1;32m ✓\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;31m !\033[0m %s\n' "$*"; }
+
+# 1) fonte: o próprio repositório (se rodando de dentro dele) ou o tarball do GitHub
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+if [ -z "$SRC" ] || [ ! -f "$SRC/skill/SKILL.md" ]; then
+  say "Baixando $REPO@$BRANCH"
+  TMP="$(mktemp -d)"; curl -fsSL "https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz" | tar -xz -C "$TMP"
+  SRC="$(ls -d "$TMP"/*/ | head -1)"; SRC="${SRC%/}"
+fi
+
+# 2) google-colab-cli
+if command -v colab >/dev/null 2>&1; then ok "colab-cli já instalado ($(colab version 2>/dev/null | tail -1))"
+else
+  say "Instalando google-colab-cli"
+  if command -v uv >/dev/null 2>&1; then uv tool install google-colab-cli
+  elif command -v pipx >/dev/null 2>&1; then pipx install google-colab-cli
+  else
+    PY="$(command -v python3 || command -v python || true)"
+    [ -n "$PY" ] || { warn "Python 3 não encontrado. Instale Python 3.10+ e rode de novo."; exit 1; }
+    "$PY" -m pip install --user --upgrade google-colab-cli
+  fi
+  ok "colab-cli instalado"
+fi
+
+# 3) Bun (roda o painel)
+if command -v bun >/dev/null 2>&1 || [ -x "$HOME/.bun/bin/bun" ]; then ok "Bun já instalado"
+else say "Instalando Bun (https://bun.sh)"; curl -fsSL https://bun.sh/install | bash; ok "Bun instalado"; fi
+
+# 4) skill
+say "Copiando a skill para $DEST"
+if [ -d "$DEST" ]; then BK="$DEST.bak-$(date +%Y%m%d%H%M%S)"; mv "$DEST" "$BK"; warn "versão anterior salva em $BK"; fi
+mkdir -p "$DEST"; cp -R "$SRC/skill/." "$DEST/"; chmod +x "$DEST"/scripts/*.sh 2>/dev/null || true
+ok "skill instalada"
+
+# 5) executáveis do Colab Control (API + interface) da última release
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) PLAT=linux-x64; EXT="" ;; Darwin-arm64) PLAT=macos-arm64; EXT="" ;;
+  MINGW*|MSYS*|CYGWIN*) PLAT=windows-x64; EXT=".exe" ;; *) PLAT="" ;;
+esac
+BIN="$HOME/.colab-control/bin"; mkdir -p "$BIN"
+if [ -n "$PLAT" ]; then
+  for a in colab-control-server colab-control; do
+    url="https://github.com/$REPO/releases/latest/download/$a-$PLAT$EXT"
+    if curl -fsSL "$url" -o "$BIN/$a$EXT.tmp"; then mv "$BIN/$a$EXT.tmp" "$BIN/$a$EXT"; chmod +x "$BIN/$a$EXT"; ok "$a baixado"
+    else rm -f "$BIN/$a$EXT.tmp"; warn "$a sem release para $PLAT (a skill usa bun + server.ts)"; fi
+  done
+else warn "plataforma $(uname -s)-$(uname -m) sem binário pronto: a skill usa bun + server.ts"; fi
+
+# 6) diagnóstico
+. "$DEST/scripts/_env.sh"
+if [ "$COLAB_EXE" = colab ] && ! command -v colab >/dev/null 2>&1; then
+  warn "O comando 'colab' ainda não está no PATH deste terminal. Abra um terminal novo (os scripts da skill acham sozinhos)."
+fi
+cat <<EOF
+
+Pronto! Próximos passos:
+  1. Faça login uma vez:   colab new        (abre uma URL; aprove e cole o código; depois: colab stop)
+  2. Abra o painel:        bash "$DEST/scripts/colab-ensure-monitor.sh"   →  http://127.0.0.1:8098
+  3. No Claude Code, peça: "roda minha suíte de testes numa máquina do Colab" — a skill 'colab' cuida do resto.
+
+Desinstalar: rm -rf "$DEST" ~/.colab-monitor
+EOF

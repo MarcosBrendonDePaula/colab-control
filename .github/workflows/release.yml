@@ -1,0 +1,57 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64, ext: .exe }
+          - { os: ubuntu-22.04,  name: linux-x64,   ext: '' }
+          - { os: macos-14,      name: macos-arm64, ext: '' }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - name: deps do Tauri (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: versão da tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          sed -i.bak "s/^const VERSION = '[^']*'/const VERSION = '$V'/" skill/server/server.ts && rm skill/server/server.ts.bak
+          sed -i.bak "s/\"version\": \"[^\"]*\"/\"version\": \"$V\"/" desktop/src-tauri/tauri.conf.json && rm desktop/src-tauri/tauri.conf.json.bak
+          grep -n "const VERSION" skill/server/server.ts
+      - name: interface web
+        run: cd web && bun install && bun run build
+      - name: servidor (API + UI embutida)
+        shell: bash
+        run: |
+          mkdir -p dist
+          bun scripts/embed-web.ts
+          bun build --compile --minify skill/server/server.ts --outfile dist/colab-control-server-${{ matrix.name }}${{ matrix.ext }}
+      - name: app de desktop (Tauri)
+        shell: bash
+        run: |
+          cd desktop && bun install && bun run server:bin
+          cd src-tauri && cargo build --release
+          cp target/release/colab-control${{ matrix.ext }} ../../dist/colab-control-${{ matrix.name }}${{ matrix.ext }}
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.name }}', path: dist/* }
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        with: { files: 'dist/*', generate_release_notes: true }

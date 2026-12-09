@@ -1,0 +1,86 @@
+# Instalador do Colab Control para Windows (PowerShell 5.1+).
+#   irm https://raw.githubusercontent.com/MarcosBrendonDePaula/colab-control/main/install.ps1 | iex
+# ou, dentro do repositório clonado:  powershell -ExecutionPolicy Bypass -File install.ps1
+# O que faz: confere Git for Windows (bash), instala google-colab-cli e Bun se faltarem e copia a skill para ~/.claude/skills/colab.
+$ErrorActionPreference = 'Stop'
+$Repo = 'MarcosBrendonDePaula/colab-control'
+$Branch = if ($env:COLAB_CONTROL_BRANCH) { $env:COLAB_CONTROL_BRANCH } else { 'main' }
+$SkillsDir = if ($env:CLAUDE_SKILLS_DIR) { $env:CLAUDE_SKILLS_DIR } else { Join-Path $HOME '.claude\skills' }
+$Dest = Join-Path $SkillsDir 'colab'
+function Say($m) { Write-Host "==> $m" -ForegroundColor Yellow }
+function Ok($m) { Write-Host " v  $m" -ForegroundColor Green }
+function Warn($m) { Write-Host " !  $m" -ForegroundColor Red }
+
+# 1) fonte
+$Src = $null
+if ($PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot 'skill\SKILL.md'))) { $Src = $PSScriptRoot }
+else {
+  Say "Baixando $Repo@$Branch"
+  $tmp = Join-Path $env:TEMP ("colab-control-" + [guid]::NewGuid())
+  New-Item -ItemType Directory -Force $tmp | Out-Null
+  $zip = Join-Path $tmp 'src.zip'
+  Invoke-WebRequest "https://github.com/$Repo/archive/refs/heads/$Branch.zip" -OutFile $zip -UseBasicParsing
+  Expand-Archive $zip -DestinationPath $tmp -Force
+  $Src = (Get-ChildItem $tmp -Directory | Select-Object -First 1).FullName
+}
+
+# 2) Git for Windows (os scripts da skill rodam no bash do Git)
+$gitBash = @("$env:ProgramFiles\Git\bin\bash.exe", "${env:ProgramFiles(x86)}\Git\bin\bash.exe", "$env:LOCALAPPDATA\Programs\Git\bin\bash.exe") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if ($gitBash) { Ok "Git Bash encontrado ($gitBash)" }
+else {
+  Warn 'Git for Windows não encontrado (é ele que fornece o bash usado pelos scripts).'
+  if (Get-Command winget -ErrorAction SilentlyContinue) { Say 'Instalando com winget'; winget install --id Git.Git -e --source winget --accept-package-agreements }
+  else { Warn 'Instale em https://git-scm.com/download/win e rode este instalador de novo.'; exit 1 }
+}
+
+# 3) google-colab-cli
+$py = Get-Command python -ErrorAction SilentlyContinue
+if (-not $py) { $py = Get-Command py -ErrorAction SilentlyContinue }
+if (Get-Command colab -ErrorAction SilentlyContinue) { Ok 'colab-cli já instalado' }
+else {
+  if (Get-Command uv -ErrorAction SilentlyContinue) { Say 'Instalando google-colab-cli (uv)'; uv tool install google-colab-cli }
+  elseif ($py) {
+    Say 'Instalando google-colab-cli (pip --user)'
+    & $py.Source -m pip install --user --upgrade google-colab-cli
+    # coloca a pasta Scripts do usuário no PATH
+    $scripts = & $py.Source -c "import sysconfig;print(sysconfig.get_path('scripts','nt_user'))"
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if ($userPath -notlike "*$scripts*") { [Environment]::SetEnvironmentVariable('Path', "$userPath;$scripts", 'User'); Ok "adicionado ao PATH: $scripts" }
+  }
+  else { Warn 'Python 3.10+ não encontrado. Instale (winget install Python.Python.3.13) e rode de novo.'; exit 1 }
+  Ok 'colab-cli instalado'
+}
+
+# 4) Bun
+if ((Get-Command bun -ErrorAction SilentlyContinue) -or (Test-Path "$HOME\.bun\bin\bun.exe")) { Ok 'Bun já instalado' }
+else { Say 'Instalando Bun (https://bun.sh)'; Invoke-RestMethod https://bun.sh/install.ps1 | Invoke-Expression; Ok 'Bun instalado' }
+
+# 5) skill
+Say "Copiando a skill para $Dest"
+if (Test-Path $Dest) { $bk = "$Dest.bak-$(Get-Date -Format yyyyMMddHHmmss)"; Move-Item $Dest $bk; Warn "versão anterior salva em $bk" }
+New-Item -ItemType Directory -Force $Dest | Out-Null
+Copy-Item -Recurse -Force (Join-Path $Src 'skill\*') $Dest
+Ok 'skill instalada'
+
+# 6) executáveis do Colab Control (API + interface) da última release
+$Bin = Join-Path $HOME '.colab-control\bin'; New-Item -ItemType Directory -Force $Bin | Out-Null
+foreach ($a in 'colab-control-server', 'colab-control') {
+  try { Invoke-WebRequest "https://github.com/$Repo/releases/latest/download/$a-windows-x64.exe" -OutFile (Join-Path $Bin "$a.exe") -UseBasicParsing; Ok "$a baixado" }
+  catch { Warn "$a sem release ainda (a skill usa bun + server.ts)" }
+}
+# atalho no Menu Iniciar para o app
+$app = Join-Path $Bin 'colab-control.exe'
+if (Test-Path $app) {
+  $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Colab Control.lnk'
+  $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk); $sc.TargetPath = $app; $sc.Save(); Ok 'atalho "Colab Control" no Menu Iniciar'
+}
+
+Write-Host @"
+
+Pronto! Próximos passos (abra um terminal NOVO para pegar o PATH):
+  1. Faça login uma vez:   colab new        (abre uma URL; aprove e cole o código; depois: colab stop)
+  2. Abra o painel:        & "$gitBash" "$Dest\scripts\colab-ensure-monitor.sh"   ->  http://127.0.0.1:8098
+  3. No Claude Code, peça: "roda minha suíte de testes numa máquina do Colab" - a skill 'colab' cuida do resto.
+
+Desinstalar: Remove-Item -Recurse "$Dest", "$HOME\.colab-monitor"
+"@

@@ -1,0 +1,11 @@
+{
+  "name": "colab-control-desktop",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "server:bin": "bun scripts/build-server.ts",
+    "build": "bun run server:bin && tauri build",
+    "dev": "bun run server:bin && tauri dev"
+  },
+  "devDependencies": { "@tauri-apps/cli": "^2" }
+}
