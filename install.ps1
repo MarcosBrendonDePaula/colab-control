@@ -88,7 +88,10 @@ if (Test-Path $app) {
 $srv = Join-Path $Bin 'colab-control-server.exe'
 if ($env:COLAB_AUTOSTART -ne '0' -and (Test-Path $srv)) {
   $vbs = Join-Path ([Environment]::GetFolderPath('Startup')) 'Colab Control.vbs'
-  Set-Content -Encoding ASCII $vbs "CreateObject(""WScript.Shell"").Run """"""$srv"""" 8098"", 0, False"
+  # app na bandeja (ele sobe o servidor); sem o app, só o servidor
+  $appExe = Join-Path $Bin 'colab-control.exe'
+  $run = if (Test-Path $appExe) { "$appExe"" --tray" } else { "$srv"" 8098" }
+  Set-Content -Encoding ASCII $vbs "CreateObject(""WScript.Shell"").Run """"""$run"", 0, False"
   cscript //nologo $vbs | Out-Null
   Ok 'Colab Control inicia com o Windows (desativar: apague "Colab Control.vbs" da pasta Inicializar)'
 }

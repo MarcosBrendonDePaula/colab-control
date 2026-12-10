@@ -9,7 +9,10 @@ set -uo pipefail
 PORT="${COLAB_MONITOR_PORT:-8098}"
 BIN_DIR="$HOME/.colab-control/bin"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) OS=win;; Darwin) OS=mac;; *) OS=linux;; esac
-SERVER="$BIN_DIR/colab-control-server"; [ "$OS" = win ] && SERVER="$SERVER.exe"
+SERVER="$BIN_DIR/colab-control-server"; APP="$BIN_DIR/colab-control"; [ "$OS" = win ] && { SERVER="$SERVER.exe"; APP="$APP.exe"; }
+# preferimos o app de desktop na bandeja (ele sobe o servidor); sem ele, só o servidor
+# (no Linux o systemd pode subir antes da área de trabalho: lá fica só o servidor)
+if [ -x "$APP" ] && [ "$OS" != linux ] && [ "${COLAB_AUTOSTART_SERVER_ONLY:-0}" != 1 ]; then RUN_BIN="$APP"; RUN_ARG="--tray"; else RUN_BIN="$SERVER"; RUN_ARG="$PORT"; fi
 CMD="${1:-status}"
 [ "$CMD" = status ] || [ -x "$SERVER" ] || [ "$CMD" = off ] || { echo "binário não encontrado: $SERVER (rode o instalador do Colab Control)"; exit 1; }
 
@@ -17,8 +20,8 @@ case "$OS" in
   win)
     STARTUP="$(cygpath -u "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Startup"; F="$STARTUP/Colab Control.vbs"
     case "$CMD" in
-      on)  W="$(cygpath -w "$SERVER")"
-           printf 'CreateObject("WScript.Shell").Run """%s"" %s", 0, False\r\n' "$W" "$PORT" > "$F"
+      on)  W="$(cygpath -w "$RUN_BIN")"
+           printf 'CreateObject("WScript.Shell").Run """%s"" %s", 0, False\r\n' "$W" "$RUN_ARG" > "$F"
            cscript //nologo "$(cygpath -w "$F")" >/dev/null 2>&1 || true; echo "ativado: $F" ;;
       off) rm -f "$F"; echo "desativado" ;;
       *)   [ -f "$F" ] && echo "ativo ($F)" || echo "inativo" ;;
@@ -27,7 +30,7 @@ case "$OS" in
     U="$HOME/.config/systemd/user/colab-control.service"
     case "$CMD" in
       on)  mkdir -p "$(dirname "$U")"
-           printf '[Unit]\nDescription=Colab Control (API + interface)\n\n[Service]\nExecStart=%s %s\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n' "$SERVER" "$PORT" > "$U"
+           printf '[Unit]\nDescription=Colab Control (API + interface)\n\n[Service]\nExecStart=%s %s\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n' "$RUN_BIN" "$RUN_ARG" > "$U"
            systemctl --user daemon-reload && systemctl --user enable --now colab-control.service && echo "ativado (systemd --user)" ;;
       off) systemctl --user disable --now colab-control.service 2>/dev/null; rm -f "$U"; systemctl --user daemon-reload 2>/dev/null; echo "desativado" ;;
       *)   systemctl --user is-enabled colab-control.service 2>/dev/null || echo "inativo" ;;
@@ -41,7 +44,7 @@ case "$OS" in
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>dev.colabcontrol.server</string>
-  <key>ProgramArguments</key><array><string>$SERVER</string><string>$PORT</string></array>
+  <key>ProgramArguments</key><array><string>$RUN_BIN</string><string>$RUN_ARG</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 </dict></plist>

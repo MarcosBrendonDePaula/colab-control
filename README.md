@@ -206,7 +206,15 @@ Também dá para simplesmente rodar o [instalador](#instalação) de novo.
 
 ## Iniciar com o sistema
 
-O instalador já deixa o Colab Control iniciando junto com o computador, em segundo plano e sem janela. Assim o painel e o desligamento de máquinas ociosas ficam sempre ativos.
+O instalador já deixa o Colab Control iniciando junto com o computador, em segundo plano. Assim o painel e o desligamento de máquinas ociosas ficam sempre ativos.
+
+No **Windows** e no **macOS** ele fica na **bandeja do sistema** (perto do relógio):
+
+- passe o mouse no ícone para ver quantas máquinas estão ligadas, o gasto por hora e o saldo;
+- clique para abrir o painel; o botão direito tem **Abrir no navegador** e **Sair**;
+- fechar a janela só esconde o app na bandeja; **Sair** fecha o app, mas o servidor continua (a skill segue funcionando).
+
+No **Linux** ele inicia só o servidor, sem ícone (`systemd --user`).
 
 Para ligar, desligar ou conferir isso:
 
