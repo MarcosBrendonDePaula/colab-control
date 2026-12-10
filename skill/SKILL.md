@@ -28,6 +28,7 @@ Os scripts acham o `colab` sozinhos (`_env.sh`; ou defina `COLAB_EXE`).
 - **Ligar máquina: `bash $SK/colab-new.sh <nome> [--gpu L4|--high-mem]`** (não `colab new` direto): garante o Colab Control no ar e abre a janela. Diga ao usuário: http://127.0.0.1:8098.
 - `colab-sh.sh`, `colab-group.sh` também garantem o painel. `COLAB_MONITOR=0` desliga isso; `COLAB_MONITOR_OPEN=0` não abre janela.
 - O usuário vê: máquinas (agrupadas), saldo, CU/h, gasto do dia, cada comando com **saída ao vivo** (inclusive de outros agentes), atividade, e controla: ligar/desligar máquinas e grupos, terminal em tempo real, interromper.
+- Normalmente o Colab Control já está no ar: o instalador o faz iniciar com o sistema (`bash $SK/colab-autostart.sh on|off|status`).
 - `COLAB_LABEL="testes parte 3"` antes de `colab-sh.sh` dá nome legível ao comando no painel.
 - Só aparece no painel o que passa pelos scripts da skill. `colab exec` direto fica invisível (a máquina só aparece "ocupada").
 

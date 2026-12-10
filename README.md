@@ -45,6 +45,15 @@ No Claude Code, é só pedir:
 
 O painel abre sozinho quando o agente liga uma máquina. Para abrir manualmente: menu Iniciar → **Colab Control**, ou `bash ~/.claude/skills/colab/scripts/colab-ensure-monitor.sh`.
 
+## Iniciar com o sistema
+
+O instalador faz o Colab Control iniciar junto com o sistema, em segundo plano e sem janela (Windows: pasta Inicializar · Linux: `systemd --user` · macOS: LaunchAgent). Assim o painel e o desligamento de máquinas ociosas ficam sempre ativos.
+
+```bash
+bash ~/.claude/skills/colab/scripts/colab-autostart.sh off      # desativar   (on / status)
+```
+Para instalar sem isso: `COLAB_AUTOSTART=0` antes do instalador.
+
 ## Atualizar
 
 O Colab Control confere as releases do GitHub a cada 6 h. Quando há versão nova, o painel mostra um aviso com o botão **Atualizar**: ele baixa o servidor, o app e a skill, troca os arquivos e reinicia sozinho — sem perder nada, porque todo o estado fica em disco. Também dá para rodar o instalador de novo a qualquer momento.

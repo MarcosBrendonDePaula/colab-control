@@ -59,7 +59,12 @@ if [ -n "$PLAT" ]; then
   done
 else warn "plataforma $(uname -s)-$(uname -m) sem binário pronto: a skill usa bun + server.ts"; fi
 
-# 6) diagnóstico
+# 6) iniciar junto com o sistema (COLAB_AUTOSTART=0 para não ativar)
+if [ "${COLAB_AUTOSTART:-1}" = 1 ] && [ -x "$BIN/colab-control-server${EXT:-}" ]; then
+  bash "$DEST/scripts/colab-autostart.sh" on && ok "Colab Control inicia com o sistema (desativar: bash $DEST/scripts/colab-autostart.sh off)"
+fi
+
+# 7) diagnóstico
 . "$DEST/scripts/_env.sh"
 if [ "$COLAB_EXE" = colab ] && ! command -v colab >/dev/null 2>&1; then
   warn "O comando 'colab' ainda não está no PATH deste terminal. Abra um terminal novo (os scripts da skill acham sozinhos)."

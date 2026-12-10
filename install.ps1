@@ -77,6 +77,15 @@ if (Test-Path $app) {
   $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk); $sc.TargetPath = $app; $sc.Save(); Ok 'atalho "Colab Control" no Menu Iniciar'
 }
 
+# 7) iniciar junto com o Windows, sem janela ($env:COLAB_AUTOSTART='0' para não ativar)
+$srv = Join-Path $Bin 'colab-control-server.exe'
+if ($env:COLAB_AUTOSTART -ne '0' -and (Test-Path $srv)) {
+  $vbs = Join-Path ([Environment]::GetFolderPath('Startup')) 'Colab Control.vbs'
+  Set-Content -Encoding ASCII $vbs "CreateObject(""WScript.Shell"").Run """"""$srv"""" 8098"", 0, False"
+  cscript //nologo $vbs | Out-Null
+  Ok 'Colab Control inicia com o Windows (desativar: apague "Colab Control.vbs" da pasta Inicializar)'
+}
+
 Write-Host @"
 
 Pronto! Próximos passos (abra um terminal NOVO para pegar o PATH):
