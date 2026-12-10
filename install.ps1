@@ -67,7 +67,14 @@ Ok 'skill instalada'
 # 6) executáveis do Colab Control (API + interface) da última release
 $Bin = Join-Path $HOME '.colab-control\bin'; New-Item -ItemType Directory -Force $Bin | Out-Null
 foreach ($a in 'colab-control-server', 'colab-control') {
-  try { Invoke-WebRequest "https://github.com/$Repo/releases/latest/download/$a-windows-x64.exe" -OutFile (Join-Path $Bin "$a.exe") -UseBasicParsing; Ok "$a baixado" }
+  try {
+    $dst = Join-Path $Bin "$a.exe"; $tmp = "$dst.tmp"
+    Invoke-WebRequest "https://github.com/$Repo/releases/latest/download/$a-windows-x64.exe" -OutFile $tmp -UseBasicParsing
+    # o exe pode estar em uso (servidor rodando): renomeia o atual (permitido) em vez de sobrescrever
+    Remove-Item "$dst.old" -Force -ErrorAction SilentlyContinue
+    if (Test-Path $dst) { Rename-Item $dst "$a.exe.old" }
+    Rename-Item $tmp "$a.exe"; Ok "$a baixado"
+  }
   catch { Warn "$a sem release ainda (a skill usa bun + server.ts)" }
 }
 # atalho no Menu Iniciar para o app

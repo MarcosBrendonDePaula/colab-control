@@ -54,7 +54,9 @@ BIN="$HOME/.colab-control/bin"; mkdir -p "$BIN"
 if [ -n "$PLAT" ]; then
   for a in colab-control-server colab-control; do
     url="https://github.com/$REPO/releases/latest/download/$a-$PLAT$EXT"
-    if curl -fsSL "$url" -o "$BIN/$a$EXT.tmp"; then mv "$BIN/$a$EXT.tmp" "$BIN/$a$EXT"; chmod +x "$BIN/$a$EXT"; ok "$a baixado"
+    # o exe pode estar em uso (servidor rodando): no Windows dá para RENOMEAR um exe em uso, mas não sobrescrever
+    if curl -fsSL "$url" -o "$BIN/$a$EXT.tmp"; then rm -f "$BIN/$a$EXT.old"; [ -f "$BIN/$a$EXT" ] && mv "$BIN/$a$EXT" "$BIN/$a$EXT.old"
+      mv "$BIN/$a$EXT.tmp" "$BIN/$a$EXT"; chmod +x "$BIN/$a$EXT"; ok "$a baixado"
     else rm -f "$BIN/$a$EXT.tmp"; warn "$a sem release para $PLAT (a skill usa bun + server.ts)"; fi
   done
 else warn "plataforma $(uname -s)-$(uname -m) sem binário pronto: a skill usa bun + server.ts"; fi
