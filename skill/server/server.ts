@@ -197,6 +197,12 @@ async function refreshIdle() {
       const state = out.match(/Status:\s*(\w+)/)?.[1] ?? '?';
       const lm = out.match(/Last Execution:.*?(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)/);
       const last = lm ? new Date(lm[1].replace(' ', 'T')).getTime() : null;
+      // vigia: comando "rodando" aqui, mas a VM está IDLE e não chega saída há 2 min → preso (ex.: conexão perdida). Encerra e marca 255.
+      if (state === 'IDLE') for (const r of runs().filter((x) => x.session === m.name && x.status === 'running')) {
+        const d = join(RUNS, r.id), st = Number(rd(join(d, 'start')) ?? 0) * 1000;
+        let mt = st; try { mt = Math.max(st, statSync(join(d, 'out.log')).mtimeMs); } catch {}
+        if (now - mt > 120_000) { await finalizeStuck(r.id, 'a VM está ociosa e não chega saída há 2 min (conexão perdida?)'); runningSessions.delete(m.name); }
+      }
       const busy = state !== 'IDLE' || runningSessions.has(m.name);
       // "Last Execution" do Colab é o INÍCIO do último comando: um comando longo que acabou de terminar parecia ocioso há muito tempo.
       // Contamos a partir do FIM da última atividade: quando a vimos ocupada (active/<nome>) e o fim dos runs da skill.
@@ -246,6 +252,27 @@ function cwdMap() {
   }
   return m;
 }
+// encerra um run preso: mata o processo local (árvore) e grava rc=255 com uma nota na saída
+async function finalizeStuck(id: string, why: string) {
+  const d = join(RUNS, id); if (rd(join(d, 'rc')) != null) return;
+  const pid = Number(rd(join(d, 'pid')) ?? 0);
+  if (pid) { try { const k = Bun.spawn(WIN ? ['taskkill', '/T', '/F', '/PID', String(pid)] : ['kill', '-TERM', String(pid)], { stdout: 'ignore', stderr: 'ignore' }); await k.exited; } catch {} }
+  if (rd(join(d, 'rc')) != null) return;
+  appendFileSync(join(d, 'out.log'), `\n[colab-control] ${why}. Comando encerrado aqui (rc=255); ele pode ter continuado na VM.\n`);
+  writeFileSync(join(d, 'rc'), '255'); writeFileSync(join(d, 'end'), String(Math.floor(Date.now() / 1000)));
+  event(`stuck ${rd(join(d, 'session')) ?? '?'} ${(rd(join(d, 'label')) || rd(join(d, 'cmd')) || '').split('\n')[0].slice(0, 80)} -> 255`);
+}
+// runs cujo processo local morreu sem gravar rc: fecha como 255 (não ficam "rodando"/"perdidos" para sempre)
+function reapDead() {
+  for (const id of readdirSync(RUNS)) {
+    const d = join(RUNS, id); if (rd(join(d, 'rc')) != null || !existsSync(join(d, 'pid'))) continue;
+    const st = Number(rd(join(d, 'start')) ?? 0) * 1000; if (Date.now() - st < 30_000 || pidAlive(id)) continue;
+    appendFileSync(join(d, 'out.log'), '\n[colab-control] o processo local terminou sem código de saída (interrompido ou conexão perdida). Marcado rc=255.\n');
+    writeFileSync(join(d, 'rc'), '255'); writeFileSync(join(d, 'end'), String(Math.floor(Date.now() / 1000)));
+    event(`stuck ${rd(join(d, 'session')) ?? '?'} ${(rd(join(d, 'label')) || '').slice(0, 80)} -> 255 (processo morto)`);
+  }
+}
+setInterval(() => { try { reapDead(); } catch {} }, 30_000);
 function pidAlive(id: string) {
   const pid = Number(rd(join(RUNS, id, 'pid')) ?? 0); if (!pid) return false;
   try { process.kill(pid, 0); return true; } catch { return false; }
@@ -261,6 +288,7 @@ function runs(limit = 80) {
     const local = rcT == null && pidAlive(id), alive = local || (rcT == null && st != null && now - st < 60 && !existsSync(join(d, 'pid')));
     return { id, session: rd(join(d, 'session')) ?? '?', label: (rd(join(d, 'label')) ?? '').trim(), cmd: rd(join(d, 'cmd')) ?? '',
       status: rcT == null ? (alive ? 'running' : 'lost') : rcT.trim() === '0' ? 'ok' : 'fail', rc: rcT?.trim() ?? null,
+      start: st ? st * 1000 : null, end: en ? en * 1000 : null,
       secs: st ? (en ?? now) - st : null, last: lines.slice(-1)[0] ?? '', summary, killable: local };
   });
 }

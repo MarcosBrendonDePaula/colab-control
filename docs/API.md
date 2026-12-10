@@ -18,7 +18,8 @@ A UI é servida de `skill/web/` (build do React). Sem build, o servidor usa uma 
   ops: { id; kind: 'new'|'stop'|'group-create'|'group-down'; target: string; detail: string; status: 'running'|'ok'|'fail'; out: string; at: number /*ms*/ }[]
   runs: {                // comandos rodados nas máquinas (pela skill, por outros agentes ou pelo terminal), mais novo primeiro
     id: string; session: string; label: string; cmd: string;
-    status: 'running'|'ok'|'fail'|'lost'; rc: string|null; secs: number|null;
+    status: 'running'|'ok'|'fail'|'lost'; rc: string|null /* '255' = conexão perdida/preso */; secs: number|null;
+    start: number|null; end: number|null   // ms
     last: string;        // última linha da saída
     summary: string|null // linha de resumo de testes, se houver ("101/108 suites passed", "3 passed")
     killable: boolean

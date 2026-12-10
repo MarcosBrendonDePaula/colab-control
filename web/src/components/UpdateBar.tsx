@@ -12,7 +12,7 @@ export function UpdateBar({ upd, updating, conn, onUpdate, onDismiss, dismissed 
       <div className="banner update busy" role="status">
         <b>ATUALIZANDO</b>
         <span>{restarting ? `Reiniciando o servidor na versão${target}… a página recarrega sozinha quando ele voltar.` : `Baixando a versão${target}…`}</span>
-        <i className="bar" aria-hidden="true" />
+        <i className="prog" aria-hidden="true" />
       </div>
     );
   }

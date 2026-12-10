@@ -3,18 +3,22 @@ import type { EventItem, Op } from '../api';
 import { clock, cx, dayLabel, hhmm } from '../format';
 import { dismiss, useToasts } from '../toast';
 
-/** Console de atividade: mais novo embaixo, gruda no fim enquanto o usuário não rola para cima. */
-export function EventsPane({ events }: { events: EventItem[] }) {
+/** Tipo do evento = primeira palavra de msg (new, stop, exec, kill, keep, config, group-*, stuck, update…). */
+export const eventKind = (msg: string) => { const sp = msg.indexOf(' '); return (sp < 0 ? msg : msg.slice(0, sp)).replace(/[^a-z-]/gi, '') || 'outro'; };
+
+/** Console de atividade: mais novo embaixo, gruda no fim enquanto o usuário não rola para cima. `flat` = lista curta sem rolagem. */
+export function EventsPane({ events, flat }: { events: EventItem[]; flat?: boolean }) {
   const el = useRef<HTMLDivElement>(null), stick = useRef(true);
-  useLayoutEffect(() => { const e = el.current; if (e && stick.current) e.scrollTop = e.scrollHeight; }, [events]);
+  useLayoutEffect(() => { const e = el.current; if (e && stick.current && !flat) e.scrollTop = e.scrollHeight; }, [events, flat]);
+  const list = flat ? [...events].reverse() : events;
   return (
-    <div className="events" ref={el} onScroll={(e) => { const x = e.currentTarget; stick.current = x.scrollTop + x.clientHeight >= x.scrollHeight - 30; }}>
-      {!events.length && <div className="empty"><b>Sem eventos ainda</b><span>Ligar, desligar, comandos e mudanças de configuração aparecem aqui.</span></div>}
-      {events.map((e, i) => {
-        const sp = e.msg.indexOf(' '), kind = sp < 0 ? e.msg : e.msg.slice(0, sp), rest = sp < 0 ? '' : e.msg.slice(sp + 1);
+    <div className={cx('events', flat && 'flat')} ref={el} onScroll={(e) => { const x = e.currentTarget; stick.current = x.scrollTop + x.clientHeight >= x.scrollHeight - 30; }}>
+      {!events.length && <div className="empty sm"><span>Sem eventos. Ligar, desligar, comandos e mudanças de configuração aparecem aqui.</span></div>}
+      {list.map((e, i) => {
+        const kind = eventKind(e.msg), sp = e.msg.indexOf(' '), rest = sp < 0 ? '' : e.msg.slice(sp + 1);
         const day = dayLabel(e.t);
         return (
-          <div className={cx('ev', 'k-' + kind.replace(/[^a-z-]/gi, ''))} key={e.t + ':' + i}>
+          <div className={cx('ev', 'k-' + kind)} key={e.t + ':' + i}>
             <time title={new Date(e.t).toLocaleString('pt-BR')}>{day && <span>{day}</span>}{clock(e.t)}</time>
             <p><b>{kind}</b>{rest}</p>
           </div>

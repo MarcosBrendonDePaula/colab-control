@@ -15,7 +15,7 @@ export function TerminalPane({ state, sel, quietSel, active, refresh }: Props) {
     const c = ctl.current = new TermController(el.current!, setSt, () => refreshRef.current());
     return () => { c.dispose(); ctl.current = null; };
   }, []);
-  useEffect(() => { ctl.current?.sync(state, sel, quietSel); }, [state, sel, quietSel]);
+  useEffect(() => { ctl.current?.sync(state, sel, quietSel, active); }, [state, sel, quietSel, active]);
   useEffect(() => { if (active) { ctl.current?.refit(); ctl.current?.focus(); } }, [active, sel]);
 
   const cwd = (sel && state?.cwd[sel]) || '/content';

@@ -49,3 +49,35 @@ export function approxCost(m: Machine): number | null {
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
 export const stripAnsi = (t: string) => t.replace(ANSI, '').replace(/\r(?!\n)/g, '\n');
+
+// ---------- execuções ----------
+/** rc 255 = conexão com a VM perdida / comando preso encerrado pelo servidor: estado próprio, não é falha comum. */
+export type RunState = 'running' | 'ok' | 'fail' | 'conn' | 'lost';
+export function runState(r: Run): RunState {
+  if (r.status === 'running') return 'running';
+  if (r.rc === '255') return 'conn';
+  if (r.status === 'ok' || r.status === 'fail' || r.status === 'lost') return r.status;
+  return 'lost';
+}
+export const RUN_LABEL: Record<RunState, string> = { running: 'rodando', ok: 'ok', fail: 'falhou', conn: 'conexão perdida', lost: 'sem resultado' };
+
+/**
+ * Início do run, deduzido do id. Heurística: os scripts da skill geram "AAAAMMDD-hhmmss-…" na hora local;
+ * o terminal do painel gera "AAAAMMDDhhmmss.…" em UTC. Devolve null se o id tiver outro formato.
+ */
+export function runStart(r: Run): number | null {
+  const s = (r as Run & { start?: number | null }).start; // servidor >= 0.2.0 manda o início real
+  if (typeof s === 'number' && isFinite(s)) return s;
+  const m = /^(\d{4})(\d{2})(\d{2})(-?)(\d{2})(\d{2})(\d{2})/.exec(r.id);
+  if (!m) return null;
+  const a = [+m[1], +m[2] - 1, +m[3], +m[5], +m[6], +m[7]] as const;
+  const t = m[4] ? new Date(...a).getTime() : Date.UTC(...a);
+  return isFinite(t) ? t : null;
+}
+
+export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** Autonomia em horas → "40 h" / "12 dias" */
+export function autonomy(hours: number | null): string {
+  if (hours == null || !isFinite(hours)) return '—';
+  return hours >= 48 ? `${Math.floor(hours / 24)} dias` : hours >= 1 ? `${Math.floor(hours)} h` : `${Math.max(1, Math.round(hours * 60))} min`;
+}

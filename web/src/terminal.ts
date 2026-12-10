@@ -33,6 +33,8 @@ export class TermController {
   private cwd: Record<string, string> = {};
   private bol = true;                 // cursor no início da linha?
   private dead = false;
+  private active = true;              // a página Terminal está visível?
+  private shown = new Set<string>();  // runs cuja saída já foi transmitida ao menos uma vez
   private pending = false;            // aguardando a resposta de /api/exec
 
   constructor(private el: HTMLElement, private onStatus: (s: TermStatus) => void, private refresh: () => void) {
@@ -81,8 +83,11 @@ export class TermController {
   private detach() { this.closeStream(); this.cur = null; this.emit(); }
 
   /** Chamado a cada snapshot novo e a cada troca de máquina. */
-  sync(state: State | null, sel: string | null, quiet = false) {
+  sync(state: State | null, sel: string | null, quiet = false, active = true) {
     this.state = state;
+    this.active = active;
+    // fora da página Terminal não fica transmissão de outro agente aberta à toa (um comando próprio segue transmitindo)
+    if (!active && this.cur?.mode === 'watch') { this.detach(); this.w(`\n${C.dim}(transmissão pausada enquanto o Terminal está fora da tela)${C.off}`); this.prompt(); }
     if (state) this.cwd = { ...state.cwd };
     if (sel !== this.sel) {
       const typed = this.line;
@@ -101,7 +106,7 @@ export class TermController {
   /** Acompanha sozinho o run em andamento da máquina selecionada (modo ACOMPANHAR para runs de outros agentes). */
   private auto() {
     const s = this.state, sel = this.sel;
-    if (!s || !sel || this.cur || this.pending) return;
+    if (!s || !sel || this.cur || this.pending || !this.active) return;
     const r = s.runs.find((x) => x.session === sel && x.status === 'running');
     if (r) { if (!this.skip.has(r.id)) this.attach(r); return; }
     const i = s.idle[sel];
@@ -132,11 +137,13 @@ export class TermController {
     this.w('\x1b[2K\r'); this.bol = true; this.line = '';
     if (own) this.w(`${C.amber}▸ retomando seu comando: ${title}${C.off}${C.dim}  (${dur(r.secs)} rodando · Ctrl+C interrompe)${C.off}\n`);
     else this.w(`${C.ice}▸ acompanhando: ${title}${C.off}${C.dim}  (${dur(r.secs)} rodando · saída ao vivo de outro agente · Ctrl+C só para de acompanhar)${C.off}\n`);
+    if (this.shown.has(r.id)) this.w(`${C.dim}(retransmitindo a saída desde o início)${C.off}\n`);
     this.stream(r.id, own ? 'own' : 'watch', r.session, title);
   }
 
   private stream(id: string, mode: 'own' | 'watch', session: string, title: string) {
     this.closeStream();
+    this.shown.add(id);
     this.cur = { id, mode, session, title };
     this.emit();
     const es = this.es = new EventSource(streamUrl(id));

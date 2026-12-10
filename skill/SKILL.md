@@ -57,6 +57,8 @@ echo $?                                                # exit code REAL do coman
 cd /pasta/local && MSYS_NO_PATHCONV=1 colab download -s tests /content/proj/reports/junit.xml ./junit.xml < /dev/null
 colab stop -s tests < /dev/null                        # só se você criou
 ```
+- **Comando longo (> ~10 min: instalações grandes, suítes, treino) → `bash $SK/colab-bg.sh <sessao> "<bash>"`**: roda destacado na VM (`nohup`) e acompanha por consultas curtas. Se a conexão cair, o comando segue na VM e o acompanhamento retoma sozinho; se desistir (exit 255), retome com `COLAB_BG_ID=<id> bash $SK/colab-bg.sh <sessao> ""` (o id aparece no início).
+- **Exit code 255 = conexão com a VM perdida** (o comando pode ter continuado lá). Não repita às cegas: veja `colab status -s <sessao>` e o estado dos arquivos; prefira `colab-bg.sh` para o que for longo. O Colab Control encerra sozinho comandos presos (VM ociosa e sem saída há 2 min) com rc 255.
 - `colab-sh.sh <sessao> "<bash>" [timeout_s=0]`: saída em tempo real (o `colab exec` puro só roda Python e corta após 30 s sem saída).
 - `colab-push.sh`: exclui `.git node_modules .venv venv __pycache__`; mais exclusões: `COLAB_PUSH_EXCLUDES="--exclude=dist"`.
 - `upload`/`download` movem **um arquivo**; vários → `tar czf` remoto e baixe o `.tgz`.
