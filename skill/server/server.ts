@@ -140,7 +140,9 @@ async function checkUpdate(force = false) {
     const j: any = await r.json(); tag = j.tag_name;
     assets = Object.fromEntries((j.assets ?? []).map((a: any) => [a.name, a.browser_download_url]));
     upd.latest = String(tag).replace(/^v/, ''); upd.available = newer(upd.latest, VERSION); upd.url = j.html_url;
-    upd.notes = String(j.body ?? '').split('\n').find((l: string) => l.trim())?.slice(0, 200);
+    // primeira linha útil das notas, sem markdown (o "Full Changelog" automático do GitHub não serve de resumo)
+    upd.notes = String(j.body ?? '').split('\n').map((l: string) => l.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#>]+/g, '').trim())
+      .find((l: string) => l && !/^full changelog/i.test(l))?.slice(0, 200);
     upd.canSelfUpdate = COMPILED && !!assets[`colab-control-server-${PLAT}${EXT}`];
   } catch { /* sem rede: tenta de novo depois */ }
 }
