@@ -105,15 +105,18 @@ fn main() {
                     }
                     Err(e) => { let _ = win.eval(&format!("document.body.innerHTML='<p style=\"color:#f87171;padding:24px\">{}</p>'", e.replace('\'', ""))); }
                 }
-                // resumo na bandeja a cada 15 s
+                // vigia: se o servidor sair do ar (atualização, travamento), sobe de novo; resumo na bandeja a cada 15 s
+                let mut down = 0u32; let mut tick = 0u32;
                 loop {
+                    if up(port) { down = 0; } else { down += 1; if down >= 2 { let _ = ensure_server(port); down = 0; } }
+                    tick += 1; if tick % 3 != 1 { thread::sleep(Duration::from_secs(5)); continue; }
                     let (tip, line) = match summary(port) {
                         Some((n, r, b)) => (format!("Colab Control\n{n} máquina(s) · {r:.2} CU/h · saldo {b}"),
                                             if n == 0 { format!("Nenhuma máquina ligada · saldo {b}") } else { format!("{n} ligada(s) · {r:.2} CU/h") }),
                         None => ("Colab Control\nservidor fora do ar".into(), "Servidor fora do ar".into()),
                     };
                     let _ = tray.set_tooltip(Some(&tip)); let _ = status.set_text(&line);
-                    thread::sleep(Duration::from_secs(15));
+                    thread::sleep(Duration::from_secs(5));
                 }
             });
             Ok(())

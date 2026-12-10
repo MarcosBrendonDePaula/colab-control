@@ -179,8 +179,13 @@ async function selfUpdate() {
     rmSync(tmp, { recursive: true, force: true });
     for (const [, target] of plan) swap(target, target + '.new');
     upd.status = 'restarting'; event(`update ok -> ${upd.latest}, reiniciando`);
-    const next = Bun.spawn([join(BIN_DIR, srvName), String(port), '--wait-port'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', env: process.env });
-    next.unref(); setTimeout(() => process.exit(0), 600);
+    // sobe o servidor novo FORA da árvore deste processo (no Windows um filho pode morrer junto com o pai).
+    // Rede de segurança: o app da bandeja e o systemd/launchd também sobem de novo se ele não voltar.
+    const exe = join(BIN_DIR, srvName);
+    const next = WIN
+      ? Bun.spawn(['cmd', '/c', 'start', '""', '/b', exe, String(port), '--wait-port'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', env: process.env, windowsHide: true } as any)
+      : Bun.spawn(['sh', '-c', `nohup "${exe}" ${port} --wait-port >/dev/null 2>&1 &`], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', env: process.env });
+    next.unref(); setTimeout(() => process.exit(75), 1500);   // 75 ≠ 0: supervisores (systemd/launchd) reiniciam
   } catch (e: any) {
     upd.status = 'error'; upd.error = String(e?.message ?? e); event(`update erro: ${upd.error}`);
     // nada foi trocado: apaga os downloads parciais (.new)

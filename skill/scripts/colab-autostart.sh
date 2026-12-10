@@ -30,7 +30,7 @@ case "$OS" in
     U="$HOME/.config/systemd/user/colab-control.service"
     case "$CMD" in
       on)  mkdir -p "$(dirname "$U")"
-           printf '[Unit]\nDescription=Colab Control (API + interface)\n\n[Service]\nExecStart=%s %s\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n' "$RUN_BIN" "$RUN_ARG" > "$U"
+           printf '[Unit]\nDescription=Colab Control (API + interface)\n\n[Service]\nExecStart=%s %s\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n' "$RUN_BIN" "$RUN_ARG" > "$U"
            systemctl --user daemon-reload && systemctl --user enable --now colab-control.service && echo "ativado (systemd --user)" ;;
       off) systemctl --user disable --now colab-control.service 2>/dev/null; rm -f "$U"; systemctl --user daemon-reload 2>/dev/null; echo "desativado" ;;
       *)   systemctl --user is-enabled colab-control.service 2>/dev/null || echo "inativo" ;;
@@ -46,7 +46,7 @@ case "$OS" in
   <key>Label</key><string>dev.colabcontrol.server</string>
   <key>ProgramArguments</key><array><string>$RUN_BIN</string><string>$RUN_ARG</string></array>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>KeepAlive</key><true/>
 </dict></plist>
 EOF
            launchctl unload "$P" 2>/dev/null; launchctl load "$P" && echo "ativado (LaunchAgent)" ;;
