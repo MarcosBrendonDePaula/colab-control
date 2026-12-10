@@ -2,7 +2,9 @@
 
 export interface Machine { name: string; hardware: string; shape: string; variant: string }
 export type OpKind = 'new' | 'stop' | 'group-create' | 'group-down';
-export interface Op { id: string; kind: OpKind; target: string; detail: string; status: 'running' | 'ok' | 'fail'; out: string; at: number }
+export interface Op { id: string; kind: OpKind; target: string; detail: string; status: 'running' | 'ok' | 'fail'; out: string; at: number;
+  /** etapa atual, progresso estimado 0..1 e ms da última atualização (ausentes em ops antigos) */
+  stage?: string; progress?: number; updated?: number }
 export type RunStatus = 'running' | 'ok' | 'fail' | 'lost';
 export interface Run {
   id: string; session: string; label: string; cmd: string;

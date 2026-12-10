@@ -50,8 +50,8 @@ Start-Process powershell -ArgumentList '-NoExit','-Command','colab new'     # Wi
 ## Rodar um projeto numa máquina
 
 ```bash
-bash $SK/colab-new.sh tests --high-mem                 # pule se for reusar
-bash $SK/colab-push.sh tests /caminho/do/projeto       # → /content/proj (APAGA o destino antes)
+bash $SK/colab-new.sh tests --high-mem --push /caminho/do/projeto   # empacota ENQUANTO a máquina liga e envia ao ficar pronta → /content/proj
+# reusando uma máquina já ligada: bash $SK/colab-push.sh tests /caminho/do/projeto   (APAGA o destino antes)
 bash $SK/colab-sh.sh tests "cd /content/proj && pip -q install -r requirements.txt && python -m pytest -q --junitxml=reports/junit.xml"
 echo $?                                                # exit code REAL do comando remoto
 cd /pasta/local && MSYS_NO_PATHCONV=1 colab download -s tests /content/proj/reports/junit.xml ./junit.xml < /dev/null
@@ -60,6 +60,8 @@ colab stop -s tests < /dev/null                        # só se você criou
 - **Comando longo (> ~10 min: instalações grandes, suítes, treino) → `bash $SK/colab-bg.sh <sessao> "<bash>"`**: roda destacado na VM (`nohup`) e acompanha por consultas curtas. Se a conexão cair, o comando segue na VM e o acompanhamento retoma sozinho; se desistir (exit 255), retome com `COLAB_BG_ID=<id> bash $SK/colab-bg.sh <sessao> ""` (o id aparece no início).
 - **Exit code 255 = conexão com a VM perdida** (o comando pode ter continuado lá). Não repita às cegas: veja `colab status -s <sessao>` e o estado dos arquivos; prefira `colab-bg.sh` para o que for longo. O Colab Control encerra sozinho comandos presos (VM ociosa e sem saída há 2 min) com rc 255.
 - `colab-sh.sh <sessao> "<bash>" [timeout_s=0]`: saída em tempo real (o `colab exec` puro só roda Python e corta após 30 s sem saída).
+- **Nunca empacote depois de ligar**: use `--push` no `colab-new.sh`/`colab-group.sh create`, ou `colab-push.sh --pack <pasta>` antes e passe o `.tgz` (o mesmo pacote serve para várias máquinas).
+- O painel mostra a preparação com etapas e barra de progresso (pedindo → alocando → enviando projeto → pronta).
 - `colab-push.sh`: exclui `.git node_modules .venv venv __pycache__`; mais exclusões: `COLAB_PUSH_EXCLUDES="--exclude=dist"`.
 - `upload`/`download` movem **um arquivo**; vários → `tar czf` remoto e baixe o `.tgz`.
 - VM: Ubuntu, root, `apt-get` livre, Python pronto. **Sem Docker.** Tudo some ao parar a sessão.
@@ -67,14 +69,15 @@ colab stop -s tests < /dev/null                        # só se você criou
 ## Grupos de máquinas (trabalho em paralelo)
 
 ```bash
-COLAB_OWNER="<quem é você>" bash $SK/colab-group.sh create ci L4 highmem*2 --purpose "suíte de integração"
+COLAB_OWNER="<quem é você>" bash $SK/colab-group.sh create ci L4 highmem*2 --purpose "suíte de integração" --push /caminho/projeto
 bash $SK/colab-group.sh status ci
-STOP_WHEN_DONE=1 bash $SK/colab-group.sh run ci /caminho/projeto '<setup>' 'cd /content/proj && <cmd> --shard {PART}/{N}'
+PUSH=0 STOP_WHEN_DONE=1 bash $SK/colab-group.sh run ci /caminho/projeto '<setup>' 'cd /content/proj && <cmd> --shard {PART}/{N}'
 bash $SK/colab-group.sh exec ci 'nvidia-smi || nproc'      # mesmo comando em todos
 bash $SK/colab-group.sh down ci                             # desliga só o grupo
 bash $SK/colab-group.sh list
 ```
 - Specs: `L4 T4 A100 highmem cpu`, com `*N`. `highmem` recusado cai para `cpu`. Respeita o limite da conta (`COLAB_MAX_SESSIONS`, padrão 4): cria o que couber e avisa. `create` de novo completa o que faltou.
+- `create --push` já envia o projeto a cada máquina assim que ela fica pronta; aí rode `run` com `PUSH=0` (sem reenviar). Sem `--push`, o `run` empacota uma vez e envia o mesmo pacote a todas em paralelo.
 - `run` divide as partes por núcleos (L4 12 · highmem 8 · cpu/T4 2) e chama `colab-parallel.sh`. Rode em background; logs em `$OUTDIR/<sessao>-<parte>.log`, saída 0 só se todas passaram.
 - **Não use `| tail` no comando da parte**: o pipe engole o exit code.
 

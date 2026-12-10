@@ -12,6 +12,7 @@ import { Toasts } from './components/Side';
 import { NewGroupDialog, NewMachineDialog } from './components/Dialogs';
 import { Confirm, type ConfirmSpec } from './components/Modal';
 import { UpdateBar } from './components/UpdateBar';
+import { bootingCount } from './components/OpProgress';
 import type { Actions } from './pages/ctx';
 import { Overview } from './pages/Overview';
 import { Machines } from './pages/Machines';
@@ -133,11 +134,12 @@ export function App() {
     if (runningN) badges.runs = { text: String(runningN), tone: 'amber' };
     if (upd?.available) badges.ajustes = { text: '↑', tone: 'lime' };
   }
+  const bootN = state ? bootingCount(state) : 0;
   const props = state ? { state, alerts, actions } : null;
 
   return (
     <div className={cx('shell', down && 'stale')}>
-      <Rail page={page} conn={conn} lastOk={lastOk} update={upd} badges={badges} />
+      <Rail page={page} conn={conn} lastOk={lastOk} update={upd} badges={badges} notes={bootN ? { maquinas: `${bootN} ligando` } : undefined} />
       <div className="stage">
         <TopBar title={meta.title} crumb={crumb} state={state} alerts={alerts} />
         {upd && <UpdateBar upd={upd} updating={updating} conn={conn} onUpdate={actions.startUpdate} onDismiss={dismissUpdate} dismissed={dismissed === (upd.latest ?? '')} />}

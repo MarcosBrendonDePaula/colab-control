@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import type { EventItem, Op } from '../api';
 import { clock, cx, dayLabel, hhmm } from '../format';
 import { dismiss, useToasts } from '../toast';
+import { OpBar } from './OpProgress';
 
 /** Tipo do evento = primeira palavra de msg (new, stop, exec, kill, keep, config, group-*, stuck, update…). */
 export const eventKind = (msg: string) => { const sp = msg.indexOf(' '); return (sp < 0 ? msg : msg.slice(0, sp)).replace(/[^a-z-]/gi, '') || 'outro'; };
@@ -48,7 +49,7 @@ export function OpsPane({ ops }: { ops: Op[] }) {
             </div>
             {o.detail && <div className="op-d">{o.detail}</div>}
             {o.status === 'fail' && o.out.trim() && <pre>{o.out.trim()}</pre>}
-            {o.status === 'running' && lines.length > 0 && <pre className="one">{lines[lines.length - 1]}</pre>}
+            {o.status === 'running' && <div className="op-p"><span>{o.stage || lines[lines.length - 1] || 'em andamento…'}{typeof o.progress === 'number' ? ` · ${Math.round(o.progress * 100)}%` : ''}</span><OpBar op={o} /></div>}
           </div>
         );
       })}

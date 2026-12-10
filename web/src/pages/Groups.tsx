@@ -1,10 +1,15 @@
 import { ago, approxCost, cx, dur, isGpu, num, runTitle } from '../format';
 import { href } from '../router';
+import { BootCard, OpBar, OpStage } from '../components/OpProgress';
 import { indexes, type PageProps } from './ctx';
 
 /** Grupos: conjuntos de máquinas criados para um propósito, com dono. */
 export function Groups({ state: s, actions }: PageProps) {
   const { running, pending, byName } = indexes(s);
+  // grupos em criação (ou que falharam há pouco) que ainda não aparecem em groups[]
+  const now = Date.now();
+  const creating = s.ops.filter((o) => o.kind === 'group-create' && !s.groups.some((g) => g.name === o.target)
+    && (o.status === 'running' || (o.status === 'fail' && now - (o.updated ?? o.at) < 5 * 60e3)));
   return (
     <div className="page">
       <div className="page-h">
@@ -12,7 +17,11 @@ export function Groups({ state: s, actions }: PageProps) {
         <div className="page-a"><button className="btn primary" onClick={actions.newGroup}>+ Criar grupo</button></div>
       </div>
 
-      {!s.groups.length && (
+      {creating.map((o) => (
+        <section className="gcard making" key={o.id}><BootCard op={o} /></section>
+      ))}
+
+      {!s.groups.length && !creating.length && (
         <div className="empty big"><b>Nenhum grupo</b>
           <span>Crie um grupo para rodar a mesma tarefa em paralelo, por exemplo <code>1 L4 + 2 high-mem</code> para uma suíte de testes dividida em partes.</span>
           <div className="empty-a"><button className="btn primary" onClick={actions.newGroup}>+ Criar grupo</button></div></div>
@@ -44,6 +53,7 @@ export function Groups({ state: s, actions }: PageProps) {
                   : <span className="mut">todas desligadas</span>}
               </div>
             </header>
+            {op?.kind === 'group-create' && <div className="gcard-prog"><OpStage op={op} /><OpBar op={op} /></div>}
             <div className="gtable">
               <div className="gt-h"><span>máquina</span><span>pedido</span><span>hardware</span><span>estado</span><span>comando atual</span><span /></div>
               {g.members.map((mb) => {

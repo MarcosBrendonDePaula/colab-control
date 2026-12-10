@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Chart, type Pt } from '../components/Chart';
 import { EventsPane } from '../components/Side';
+import { BootCard, bootOps } from '../components/OpProgress';
 import { RUN_LABEL, approxCost, autonomy, cx, dur, isGpu, num, plural, runState, runTitle } from '../format';
 import { href } from '../router';
 import { indexes, type PageProps } from './ctx';
@@ -12,6 +13,7 @@ export function Overview({ state: s, alerts, actions }: PageProps) {
   const ratePts = useMemo<Pt[]>(() => s.usage.points.map((p) => [p[0], p[1]]), [s.usage.points]);
   const fails = s.runs.filter((r) => { const st = runState(r); return st === 'fail' || st === 'conn' || st === 'lost'; }).slice(0, 6);
   const busy = s.machines.filter((m) => s.idle[m.name]?.state === 'BUSY' || running.has(m.name)).length;
+  const booting = bootOps(s);
   const est = s.machines.reduce((a, m) => a + (approxCost(m) ?? 0), 0);
   return (
     <div className="page ov">
@@ -35,11 +37,12 @@ export function Overview({ state: s, alerts, actions }: PageProps) {
           <header className="panel-h"><h2>Máquinas ligadas</h2>
             <span className="panel-c">{s.machines.length ? `${plural(busy, 'ocupada', 'ocupadas')} de ${s.machines.length} · ~${num(est, 1)} CU/h estimado` : ''}</span>
             <a className="more" href={href('maquinas')}>gerenciar →</a></header>
-          {!s.machines.length ? (
+          {!s.machines.length && !booting.length ? (
             <div className="empty"><b>Nenhuma máquina ligada</b><span>Nada está gastando CU agora.</span>
               <div className="empty-a"><button className="btn primary" onClick={actions.newMachine}>+ Ligar máquina</button><button className="btn" onClick={actions.newGroup}>+ Criar grupo</button></div></div>
           ) : (
             <div className="mrows">
+              {booting.map((o) => <BootCard key={o.id} op={o} row />)}
               {s.machines.map((m) => {
                 const i = s.idle[m.name], run = running.get(m.name), isBusy = i?.state === 'BUSY' || !!run;
                 const warn = !isBusy && !i?.keep && i?.stopIn != null && i.stopIn < 300;

@@ -20,9 +20,11 @@ const I: Record<Page, ReactNode> = {
 interface Props {
   page: Page; conn: Conn; lastOk: number; update: UpdateInfo | null;
   badges: Partial<Record<Page, { text: string; tone?: 'amber' | 'red' | 'lime' }>>;
+  /** texto curto que troca o rótulo enquanto algo acontece (ex.: "1 ligando") */
+  notes?: Partial<Record<Page, string>>;
 }
 
-export function Rail({ page, conn, lastOk, update, badges }: Props) {
+export function Rail({ page, conn, lastOk, update, badges, notes }: Props) {
   useTick(1000, conn === 'down');
   const secs = lastOk ? Math.floor((Date.now() - lastOk) / 1000) : null;
   return (
@@ -40,7 +42,7 @@ export function Rail({ page, conn, lastOk, update, badges }: Props) {
             <a key={p.page} href={href(p.page)} className={cx('nav-i', page === p.page && 'on')} aria-current={page === p.page ? 'page' : undefined} title={`${p.title} (tecla ${i + 1})`}>
               <kbd>{i + 1}</kbd>
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" aria-hidden="true">{I[p.page]}</svg>
-              <span>{p.label}</span>
+              {notes?.[p.page] ? <span className="note">{notes[p.page]}</span> : <span>{p.label}</span>}
               {b && <em className={b.tone}>{b.text}</em>}
             </a>
           );

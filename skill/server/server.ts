@@ -181,7 +181,12 @@ async function selfUpdate() {
     upd.status = 'restarting'; event(`update ok -> ${upd.latest}, reiniciando`);
     const next = Bun.spawn([join(BIN_DIR, srvName), String(port), '--wait-port'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', env: process.env });
     next.unref(); setTimeout(() => process.exit(0), 600);
-  } catch (e: any) { upd.status = 'error'; upd.error = String(e?.message ?? e); event(`update erro: ${upd.error}`); }
+  } catch (e: any) {
+    upd.status = 'error'; upd.error = String(e?.message ?? e); event(`update erro: ${upd.error}`);
+    // nada foi trocado: apaga os downloads parciais (.new)
+    for (const f of readdirSync(BIN_DIR)) if (f.endsWith('.new')) { try { unlinkSync(join(BIN_DIR, f)); } catch {} }
+    try { unlinkSync(process.execPath + '.new'); } catch {}
+  }
 }
 setTimeout(() => { checkUpdate().catch(() => {}); }, 5000); setInterval(() => { checkUpdate().catch(() => {}); }, 3600_000);
 for (const f of [join(BIN_DIR, `colab-control-server${EXT}.old`), join(BIN_DIR, `colab-control${EXT}.old`), process.execPath + '.old']) { try { unlinkSync(f); } catch {} }
@@ -229,7 +234,7 @@ type Op = { id: string; kind: 'new' | 'stop' | 'group-create' | 'group-down'; ta
 const saveOp = (op: Op) => writeFileSync(join(OPS, op.id + '.json'), JSON.stringify(op));
 function ops(): Op[] {
   return readdirSync(OPS).sort().reverse().slice(0, 30).map((f) => { try { return JSON.parse(rd(join(OPS, f))!); } catch { return null; } })
-    .filter(Boolean).map((o: Op) => (o.status === 'running' && Date.now() - o.at > 10 * 60_000 ? { ...o, status: 'fail', out: 'sem resposta (painel reiniciado?)' } : o));
+    .filter(Boolean).map((o: Op) => (o.status === 'running' && Date.now() - Math.max(o.at, (o as any).updated ?? 0) > 10 * 60_000 ? { ...o, status: 'fail', out: 'sem resposta (painel reiniciado?)' } : o));
 }
 async function startOp(kind: Op['kind'], target: string, args: string[], detail: string, cmd?: string[]) {
   const op: Op = { id: `${Date.now()}-${kind}-${target}`, kind, target, detail, status: 'running', out: '', at: Date.now() };
@@ -356,8 +361,10 @@ serve({
       const specs = (Array.isArray(b.specs) ? b.specs : String(b.specs ?? '').split(/\s+/)).map(String).filter((x: string) => /^(l4|t4|a100|h100|g4|highmem|cpu)(\*\d)?$/i.test(x));
       if (!/^[a-z0-9][a-z0-9-]{0,20}$/.test(name)) return json({ error: 'nome do grupo: minúsculas, números e -' }, 400);
       if (!specs.length) return json({ error: 'informe as máquinas (ex.: L4 highmem*2)' }, 400);
-      const cmd = [BASH, join(SCRIPTS, 'colab-group.sh'), 'create', name, ...specs, '--owner', String(b.owner || 'painel'), '--purpose', String(b.purpose ?? '')];
-      return json(await startOp('group-create', name, [], specs.join(' '), cmd));
+      const id = `${Date.now()}-group-create-${name}`;
+      Bun.spawn([BASH, join(SCRIPTS, 'colab-group.sh'), 'create', name, ...specs, '--owner', String(b.owner || 'painel'), '--purpose', String(b.purpose ?? '')],
+        { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', env: { ...ENV, COLAB_OP_ID: id, COLAB_MONITOR_OPEN: '0' } }).unref();
+      return json({ id, kind: 'group-create', target: name, detail: specs.join(' '), status: 'running', stage: 'Preparando', progress: 0.02, out: '', at: Date.now() });
     }
     if (u.pathname === '/api/group/down') {
       if (!existsSync(join(GROUPS, name))) return json({ error: 'grupo não encontrado' }, 404);
@@ -380,11 +387,14 @@ serve({
     }
     if (u.pathname === '/api/new') {
       if (!/^[\w-]{1,40}$/.test(name)) return json({ error: 'nome inválido (letras, números, - e _)' }, 400);
-      const args = ['new', '-s', name];
+      const args: string[] = [];
       if (b.gpu && b.gpu !== 'CPU') args.push('--gpu', String(b.gpu));
       if (b.highmem) args.push('--high-mem');
-      writeFileSync(join(SEEN, name), String(Date.now()));
-      return json(await startOp('new', name, args, args.slice(3).join(' ') || 'CPU'));
+      // o script grava a operação com etapas e progresso em ops/<id>.json (o mesmo que os agentes usam)
+      const id = `${Date.now()}-new-${name}`;
+      Bun.spawn([BASH, join(SCRIPTS, 'colab-new.sh'), name, ...args], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore',
+        env: { ...ENV, COLAB_OP_ID: id, COLAB_MONITOR_OPEN: '0' } }).unref();
+      return json({ id, kind: 'new', target: name, detail: args.join(' ') || 'CPU', status: 'running', stage: 'Pedindo máquina ao Colab', progress: 0.03, out: '', at: Date.now() });
     }
     if (u.pathname === '/api/stop') {
       if (!machines.some((m) => m.name === name)) return json({ error: 'máquina não encontrada' }, 404);

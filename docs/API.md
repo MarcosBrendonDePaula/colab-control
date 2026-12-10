@@ -15,7 +15,10 @@ A UI é servida de `skill/web/` (build do React). Sem build, o servidor usa uma 
   machines: { name: string; hardware: string; shape: string; variant: string }[]   // ex.: {name:"vm1", hardware:"L4", shape:"Standard", variant:"GPU"}
   balance: string        // saldo de compute units, ex. "597.97"
   rate: string           // gasto atual em CU/h, ex. "3.15"
-  ops: { id; kind: 'new'|'stop'|'group-create'|'group-down'; target: string; detail: string; status: 'running'|'ok'|'fail'; out: string; at: number /*ms*/ }[]
+  ops: { id; kind: 'new'|'stop'|'group-create'|'group-down'; target: string; detail: string; status: 'running'|'ok'|'fail'; out: string; at: number /*ms*/;
+         stage?: string      // etapa atual ("Pedindo máquina ao Colab", "Alocando L4 (≈25s)", "Máquina 2 de 3: highmem (ci-2)", "Pronta")
+         progress?: number   // 0..1 (estimado pelo tempo típico de cada tipo; 1 ao terminar)
+         updated?: number }[] // ms da última atualização; vale também para máquinas ligadas por agentes (colab-new.sh / colab-group.sh)
   runs: {                // comandos rodados nas máquinas (pela skill, por outros agentes ou pelo terminal), mais novo primeiro
     id: string; session: string; label: string; cmd: string;
     status: 'running'|'ok'|'fail'|'lost'; rc: string|null /* '255' = conexão perdida/preso */; secs: number|null;
