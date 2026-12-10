@@ -168,7 +168,9 @@ async function selfUpdate() {
     // skill (scripts, SKILL.md, server) a partir do código-fonte da tag
     const tmp = join(ROOT, 'update-tmp'); rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true });
     await download(`https://github.com/${REPO}/archive/refs/tags/${tag}.tar.gz`, join(tmp, 'src.tgz'));
-    if (Bun.spawnSync(['tar', '-xzf', join(tmp, 'src.tgz'), '-C', tmp]).exitCode !== 0) throw new Error('tar falhou ao extrair a skill');
+    // caminho RELATIVO com cwd: o tar do Git trata "C:\\..." como host remoto; o do Windows aceita os dois
+    const tx = Bun.spawnSync(['tar', '-xzf', 'src.tgz'], { cwd: tmp });
+    if (tx.exitCode !== 0) throw new Error('tar falhou ao extrair a skill: ' + tx.stderr.toString().trim().slice(0, 200));
     const srcRoot = readdirSync(tmp).map((n) => join(tmp, n)).find((d) => existsSync(join(d, 'skill', 'SKILL.md')));
     if (!srcRoot) throw new Error('pacote da skill inválido');
     cpSync(join(srcRoot, 'skill'), SKILL_DIR, { recursive: true, force: true });
