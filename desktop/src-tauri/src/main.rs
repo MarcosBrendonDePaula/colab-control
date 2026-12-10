@@ -29,7 +29,7 @@ fn ensure_server(port: u16) -> Result<(), String> {
     let bin = server_bin().ok_or("colab-control-server não encontrado (reinstale o Colab Control)")?;
     let mut cmd = Command::new(bin);
     cmd.arg(port.to_string());
-    #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000 | 0x0000_0008); }
+    #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000); } // console oculto herdado pelos filhos
     cmd.spawn().map_err(|e| format!("não consegui iniciar o servidor: {e}"))?;
     for _ in 0..40 { if up(port) { return Ok(()); } thread::sleep(Duration::from_millis(250)); }
     Err("o servidor não respondeu na porta".into())

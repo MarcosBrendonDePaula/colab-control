@@ -5,6 +5,9 @@
 import { readdirSync, readFileSync, existsSync, statSync, openSync, readSync, closeSync, mkdirSync, appendFileSync, writeFileSync, unlinkSync, renameSync, cpSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
+// no Windows, todo processo filho sem janela (o colab.exe e o bash são apps de console)
+const spawnH = (cmd: string[], opts: any = {}) => Bun.spawn(cmd, { windowsHide: true, ...opts });
+const spawnSyncH = (cmd: string[], opts: any = {}) => Bun.spawnSync(cmd, { windowsHide: true, ...opts });
 
 const VERSION = '0.1.0'; // a pipeline de release troca pela versão da tag
 const REPO = process.env.COLAB_CONTROL_REPO ?? 'MarcosBrendonDePaula/colab-control';
@@ -38,13 +41,13 @@ const COLAB = process.env.COLAB_EXE ?? (() => {
   for (const py of WIN ? ['python', 'py', 'python3'] : ['python3', 'python']) {
     if (!Bun.which(py)) continue;
     for (const scheme of [WIN ? "'nt_user'" : "'posix_user'", '']) {
-      const r = Bun.spawnSync([py, '-c', `import sysconfig;print(sysconfig.get_path('scripts'${scheme ? ',' + scheme : ''}))`]);
+      const r = spawnSyncH([py, '-c', `import sysconfig;print(sysconfig.get_path('scripts'${scheme ? ',' + scheme : ''}))`]);
       const d = r.stdout.toString().trim();
       for (const f of [join(d, 'colab.exe'), join(d, 'colab')]) if (d && existsSync(f)) return f;
     }
   }
   for (const f of [join(homedir(), '.local', 'bin', 'colab'), join(homedir(), '.local', 'bin', 'colab.exe')]) if (existsSync(f)) return f;
-  const r = Bun.spawnSync([BASH, '-c', `. "${join(SCRIPTS, '_env.sh').replace(/\\/g, '/')}"; ${WIN ? 'cygpath -m "$COLAB_EXE"' : 'echo "$COLAB_EXE"'}`]);
+  const r = spawnSyncH([BASH, '-c', `. "${join(SCRIPTS, '_env.sh').replace(/\\/g, '/')}"; ${WIN ? 'cygpath -m "$COLAB_EXE"' : 'echo "$COLAB_EXE"'}`]);
   return r.stdout.toString().trim() || 'colab';
 })();
 const GROUPS = join(homedir(), '.colab-monitor', 'groups');
@@ -67,7 +70,7 @@ function chunk(f: string, from: number, max = 400_000) {
 type Machine = { name: string; hardware: string; shape: string; variant: string };
 let machines: Machine[] = [], balance = '', rate = '', infoAt = 0, infoBusy = false;
 async function colab(args: string[]) {
-  const p = Bun.spawn([COLAB, ...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env: ENV });
+  const p = spawnH([COLAB, ...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env: ENV });
   const out = (await new Response(p.stdout).text()) + (await new Response(p.stderr).text());
   return { out: out.replace(ANSI, ''), code: await p.exited };
 }
@@ -149,7 +152,7 @@ async function checkUpdate(force = false) {
 async function download(url: string, to: string) {
   const r = await fetch(url, { headers: { 'user-agent': 'colab-control' } });
   if (!r.ok) throw new Error(`download falhou (${r.status}): ${url}`);
-  await Bun.write(to, r); if (!WIN) Bun.spawnSync(['chmod', '+x', to]);
+  await Bun.write(to, r); if (!WIN) spawnSyncH(['chmod', '+x', to]);
 }
 function swap(target: string, fresh: string) {
   const old = target + '.old'; try { unlinkSync(old); } catch {}
@@ -171,7 +174,7 @@ async function selfUpdate() {
     const tmp = join(ROOT, 'update-tmp'); rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true });
     await download(`https://github.com/${REPO}/archive/refs/tags/${tag}.tar.gz`, join(tmp, 'src.tgz'));
     // caminho RELATIVO com cwd: o tar do Git trata "C:\\..." como host remoto; o do Windows aceita os dois
-    const tx = Bun.spawnSync(['tar', '-xzf', 'src.tgz'], { cwd: tmp });
+    const tx = spawnSyncH(['tar', '-xzf', 'src.tgz'], { cwd: tmp });
     if (tx.exitCode !== 0) throw new Error('tar falhou ao extrair a skill: ' + tx.stderr.toString().trim().slice(0, 200));
     const srcRoot = readdirSync(tmp).map((n) => join(tmp, n)).find((d) => existsSync(join(d, 'skill', 'SKILL.md')));
     if (!srcRoot) throw new Error('pacote da skill inválido');
@@ -183,8 +186,8 @@ async function selfUpdate() {
     // Rede de segurança: o app da bandeja e o systemd/launchd também sobem de novo se ele não voltar.
     const exe = join(BIN_DIR, srvName);
     const next = WIN
-      ? Bun.spawn(['cmd', '/c', 'start', '""', '/b', exe, String(port), '--wait-port'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', env: process.env, windowsHide: true } as any)
-      : Bun.spawn(['sh', '-c', `nohup "${exe}" ${port} --wait-port >/dev/null 2>&1 &`], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', env: process.env });
+      ? spawnH(['cmd', '/c', 'start', '""', '/b', exe, String(port), '--wait-port'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', env: process.env, windowsHide: true } as any)
+      : spawnH(['sh', '-c', `nohup "${exe}" ${port} --wait-port >/dev/null 2>&1 &`], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', env: process.env });
     next.unref(); setTimeout(() => process.exit(75), 1500);   // 75 ≠ 0: supervisores (systemd/launchd) reiniciam
   } catch (e: any) {
     upd.status = 'error'; upd.error = String(e?.message ?? e); event(`update erro: ${upd.error}`);
@@ -245,7 +248,7 @@ async function startOp(kind: Op['kind'], target: string, args: string[], detail:
   const op: Op = { id: `${Date.now()}-${kind}-${target}`, kind, target, detail, status: 'running', out: '', at: Date.now() };
   saveOp(op); event(`${kind} ${target} ${detail}`);
   (async () => {
-    const r = cmd ? await (async () => { const p = Bun.spawn(cmd, { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env: ENV });
+    const r = cmd ? await (async () => { const p = spawnH(cmd, { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env: ENV });
       const out = (await new Response(p.stdout).text()) + (await new Response(p.stderr).text()); return { out: out.replace(ANSI, ''), code: await p.exited }; })() : await colab(args);
     op.out = r.out.trim().split('\n').slice(-6).join('\n');
     op.status = r.code === 0 && !/error|refused|rejected|failed|503/i.test(r.out) ? 'ok' : 'fail';
@@ -270,7 +273,7 @@ function cwdMap() {
 async function finalizeStuck(id: string, why: string) {
   const d = join(RUNS, id); if (rd(join(d, 'rc')) != null) return;
   const pid = Number(rd(join(d, 'pid')) ?? 0);
-  if (pid) { try { const k = Bun.spawn(WIN ? ['taskkill', '/T', '/F', '/PID', String(pid)] : ['kill', '-TERM', String(pid)], { stdout: 'ignore', stderr: 'ignore' }); await k.exited; } catch {} }
+  if (pid) { try { const k = spawnH(WIN ? ['taskkill', '/T', '/F', '/PID', String(pid)] : ['kill', '-TERM', String(pid)], { stdout: 'ignore', stderr: 'ignore' }); await k.exited; } catch {} }
   if (rd(join(d, 'rc')) != null) return;
   appendFileSync(join(d, 'out.log'), `\n[colab-control] ${why}. Comando encerrado aqui (rc=255); ele pode ter continuado na VM.\n`);
   writeFileSync(join(d, 'rc'), '255'); writeFileSync(join(d, 'end'), String(Math.floor(Date.now() / 1000)));
@@ -312,7 +315,7 @@ function execCmd(session: string, cmd: string, label: string, term: boolean) {
   // no terminal, guarda a pasta atual entre comandos (cada comando roda num bash novo na VM)
   const wd = cwdMap()[session] ?? '/content';
   const full = term ? `cd ${JSON.stringify(wd)} 2>/dev/null || cd /content; export TERM=dumb PAGER=cat GIT_PAGER=cat; { ${cmd}\n} < /dev/null; __rc=$?; echo "__CWD__=$(pwd)"; exit $__rc` : cmd;
-  const p = Bun.spawn([BASH, join(SCRIPTS, 'colab-sh.sh'), session, full, '0'], {
+  const p = spawnH([BASH, join(SCRIPTS, 'colab-sh.sh'), session, full, '0'], {
     stdin: 'ignore', stdout: 'ignore', stderr: 'ignore',
     env: { ...ENV, COLAB_RUN_DIR: dir, COLAB_LABEL: label || (term ? `$ ${cmd}` : '') },
   });
@@ -367,7 +370,7 @@ serve({
       if (!/^[a-z0-9][a-z0-9-]{0,20}$/.test(name)) return json({ error: 'nome do grupo: minúsculas, números e -' }, 400);
       if (!specs.length) return json({ error: 'informe as máquinas (ex.: L4 highmem*2)' }, 400);
       const id = `${Date.now()}-group-create-${name}`;
-      Bun.spawn([BASH, join(SCRIPTS, 'colab-group.sh'), 'create', name, ...specs, '--owner', String(b.owner || 'painel'), '--purpose', String(b.purpose ?? '')],
+      spawnH([BASH, join(SCRIPTS, 'colab-group.sh'), 'create', name, ...specs, '--owner', String(b.owner || 'painel'), '--purpose', String(b.purpose ?? '')],
         { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', env: { ...ENV, COLAB_OP_ID: id, COLAB_MONITOR_OPEN: '0' } }).unref();
       return json({ id, kind: 'group-create', target: name, detail: specs.join(' '), status: 'running', stage: 'Preparando', progress: 0.02, out: '', at: Date.now() });
     }
@@ -397,7 +400,7 @@ serve({
       if (b.highmem) args.push('--high-mem');
       // o script grava a operação com etapas e progresso em ops/<id>.json (o mesmo que os agentes usam)
       const id = `${Date.now()}-new-${name}`;
-      Bun.spawn([BASH, join(SCRIPTS, 'colab-new.sh'), name, ...args], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore',
+      spawnH([BASH, join(SCRIPTS, 'colab-new.sh'), name, ...args], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore',
         env: { ...ENV, COLAB_OP_ID: id, COLAB_MONITOR_OPEN: '0' } }).unref();
       return json({ id, kind: 'new', target: name, detail: args.join(' ') || 'CPU', status: 'running', stage: 'Pedindo máquina ao Colab', progress: 0.03, out: '', at: Date.now() });
     }
@@ -413,7 +416,7 @@ serve({
     if (u.pathname === '/api/kill') {
       const id = String(b.id ?? '').replace(/[\\/]/g, ''), pid = Number(rd(join(RUNS, id, 'pid')) ?? 0);
       if (!pid || finished(id)) return json({ error: 'não está rodando' }, 404);
-      const k = Bun.spawn(process.platform === 'win32' ? ['taskkill', '/T', '/F', '/PID', String(pid)] : ['kill', '-TERM', String(pid)], { stdout: 'ignore', stderr: 'ignore' });
+      const k = spawnH(process.platform === 'win32' ? ['taskkill', '/T', '/F', '/PID', String(pid)] : ['kill', '-TERM', String(pid)], { stdout: 'ignore', stderr: 'ignore' });
       await k.exited;
       // o comando continua no kernel da VM mesmo com o processo local morto: reinicia o kernel (os comandos de uma máquina rodam um por vez)
       const ses = rd(join(RUNS, id, 'session')); if (ses) await colab(['restart-kernel', '-s', ses]);
