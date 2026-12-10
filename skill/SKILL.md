@@ -58,7 +58,7 @@ cd /pasta/local && MSYS_NO_PATHCONV=1 colab download -s tests /content/proj/repo
 colab stop -s tests < /dev/null                        # só se você criou
 ```
 - **Comando longo (> ~10 min: instalações grandes, suítes, treino) → `bash $SK/colab-bg.sh <sessao> "<bash>"`**: roda destacado na VM (`nohup`) e acompanha por consultas curtas. Se a conexão cair, o comando segue na VM e o acompanhamento retoma sozinho; se desistir (exit 255), retome com `COLAB_BG_ID=<id> bash $SK/colab-bg.sh <sessao> ""` (o id aparece no início).
-- **Exit code 255 = conexão com a VM perdida** (o comando pode ter continuado lá). Não repita às cegas: veja `colab status -s <sessao>` e o estado dos arquivos; prefira `colab-bg.sh` para o que for longo. O Colab Control encerra sozinho comandos presos (VM ociosa e sem saída há 2 min) com rc 255.
+- **Queda de conexão ("Connection was lost") já é tratada pelo `colab-sh.sh`**: o comando roda destacado na VM e, se a conexão cair, o script reconecta, recupera o resto da saída e devolve o exit code real. **255** só quando não deu para reconectar por vários minutos (o comando pode seguir na VM): veja `colab status -s <sessao>` antes de repetir.
 - `colab-sh.sh <sessao> "<bash>" [timeout_s=0]`: saída em tempo real (o `colab exec` puro só roda Python e corta após 30 s sem saída).
 - **Nunca empacote depois de ligar**: use `--push` no `colab-new.sh`/`colab-group.sh create`, ou `colab-push.sh --pack <pasta>` antes e passe o `.tgz` (o mesmo pacote serve para várias máquinas).
 - O painel mostra a preparação com etapas e barra de progresso (pedindo → alocando → enviando projeto → pronta).
