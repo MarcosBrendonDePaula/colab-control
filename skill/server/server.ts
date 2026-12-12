@@ -215,9 +215,10 @@ async function refreshIdle() {
       const lm = out.match(/Last Execution:.*?(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)/);
       const last = lm ? new Date(lm[1].replace(' ', 'T')).getTime() : null;
       // vigia: comando "rodando" aqui, mas a VM está IDLE e não chega saída há 2 min → preso (ex.: conexão perdida). Encerra e marca 255.
+      // Comando destacado (colab-bg.sh, reconexão do colab-sh.sh) também deixa a VM IDLE: ali o acompanhamento renova `beat` a cada consulta.
       if (state === 'IDLE') for (const r of runs().filter((x) => x.session === m.name && x.status === 'running')) {
         const d = join(RUNS, r.id), st = Number(rd(join(d, 'start')) ?? 0) * 1000;
-        let mt = st; try { mt = Math.max(st, statSync(join(d, 'out.log')).mtimeMs); } catch {}
+        let mt = st; for (const f of ['out.log', 'beat']) { try { mt = Math.max(mt, statSync(join(d, f)).mtimeMs); } catch {} }
         if (now - mt > 120_000) { await finalizeStuck(r.id, 'a VM está ociosa e não chega saída há 2 min (conexão perdida?)'); runningSessions.delete(m.name); }
       }
       const busy = state !== 'IDLE' || runningSessions.has(m.name);

@@ -54,10 +54,11 @@ if [ -z "$RC" ] && [ "${COLAB_SH_INNER:-0}" != 1 ]; then
   n=$(awk '/Traceback \(most recent call last\)|^┌|RuntimeError: Connection/{exit} {c++} END{print c+0}' "$RUN/out.log")
   echo "[colab-sh] conexão com a VM perdida; reconectando e retomando a saída (o comando continua lá)…" | tee -a "$RUN/out.log" >&2
   "$C" restart-kernel -s "$S" < /dev/null > /dev/null 2>&1 || true   # libera o kernel; o comando destacado não morre
-  fails=0; MAXF="${COLAB_SH_MAX_FAILS:-40}"
+  fails=0; gone=0; MAXF="${COLAB_SH_MAX_FAILS:-40}"
   while :; do
+    : > "$RUN/beat"   # sinal de vida para o vigia do painel (a VM fica IDLE e pode não haver saída nova)
     out=$(COLAB_SH_INNER=1 COLAB_NO_RECORD=1 COLAB_MONITOR=0 bash "$HERE/colab-sh.sh" "$S" \
-      "tail -n +$((n + 1)) $RD/$RID.log 2>/dev/null; echo; echo __RC__=\$(cat $RD/$RID.rc 2>/dev/null)" 120 2>&1)
+      "$(colab_alive_q "$RID.sh")tail -n +$((n + 1)) $RD/$RID.log 2>/dev/null; echo; echo __RC__=\$(cat $RD/$RID.rc 2>/dev/null); echo __AL__=\$al" 120 2>&1)
     if ! echo "$out" | grep -q '^__RC__='; then
       fails=$((fails + 1)); [ "$fails" -ge "$MAXF" ] && { RC=255; echo "[colab-sh] não consegui reconectar; o comando pode seguir na VM (log: $RD/$RID.log)." | tee -a "$RUN/out.log" >&2; break; }
       sleep 6; continue
@@ -67,6 +68,8 @@ if [ -z "$RC" ] && [ "${COLAB_SH_INNER:-0}" != 1 ]; then
     if [ -n "$chunk" ]; then printf '%s\n' "$chunk" | tee -a "$RUN/out.log"; n=$((n + $(printf '%s\n' "$chunk" | wc -l))); fi
     RC=$(echo "$out" | sed -n 's/^__RC__=\([0-9][0-9]*\).*/\1/p' | tail -1)
     [ -n "$RC" ] && { echo "__EXIT__=$RC" >> "$RUN/out.log"; break; }
+    if echo "$out" | grep -q '^__AL__=0'; then gone=$((gone + 1)); else gone=0; fi
+    [ "$gone" -ge 2 ] && { RC=255; echo "[colab-sh] o processo na VM terminou sem gravar o código de saída (morto? falta de memória?)" | tee -a "$RUN/out.log" >&2; break; }
     sleep 4
   done
 fi

@@ -18,3 +18,6 @@ colab_resolve() {
 }
 COLAB_EXE="$(colab_resolve)"; export COLAB_EXE
 export PYTHONIOENCODING=utf-8 PYTHONUTF8=1
+# Acompanhamento de comando destacado na VM: trecho (bash, roda LÁ) que imprime __AL__=0 se o processo do script $1 não existe mais.
+# Deve rodar ANTES de ler o .rc: "morto" + rc vazio = terminou sem gravar o código. Sem pgrep, supõe vivo.
+colab_alive_q() { printf 'if command -v pgrep >/dev/null && ! pgrep -f %s >/dev/null; then al=0; else al=1; fi; ' "$1"; }
