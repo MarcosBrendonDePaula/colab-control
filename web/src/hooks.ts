@@ -42,6 +42,9 @@ export function useColabState() {
   return { state, conn, lastOk, refresh };
 }
 
+/** Largura de celular: mesma quebra do bloco "celular" em styles.css. */
+export const MOBILE = '(max-width: 720px)';
+
 export function useMedia(query: string): boolean {
   const [m, setM] = useState(() => matchMedia(query).matches);
   useEffect(() => {

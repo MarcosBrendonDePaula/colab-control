@@ -141,7 +141,7 @@ export function App() {
     <div className={cx('shell', down && 'stale')}>
       <Rail page={page} conn={conn} lastOk={lastOk} update={upd} badges={badges} notes={bootN ? { maquinas: `${bootN} ligando` } : undefined} />
       <div className="stage">
-        <TopBar title={meta.title} crumb={crumb} state={state} alerts={alerts} />
+        <TopBar title={meta.title} crumb={crumb} state={state} alerts={alerts} home={page === 'geral'} />
         {upd && <UpdateBar upd={upd} updating={updating} conn={conn} onUpdate={actions.startUpdate} onDismiss={dismissUpdate} dismissed={dismissed === (upd.latest ?? '')} />}
         {down && state && !updating && <Offline lastOk={lastOk} retry={refresh} />}
         {!props ? (

@@ -30,7 +30,7 @@ export function UpdateBar({ upd, updating, conn, onUpdate, onDismiss, dismissed 
   return (
     <div className="banner update">
       <b>NOVA VERSÃO{target}</b>
-      <span title={upd.notes}>disponível (você está na {upd.current}){upd.notes ? ` — ${upd.notes.split('\n')[0]}` : ''}</span>
+      <span title={upd.notes}>disponível (você está na {upd.current}){upd.notes && <span className="upd-n"> — {upd.notes.split('\n')[0]}</span>}</span>
       {upd.canSelfUpdate
         ? <button className="btn sm primary" onClick={onUpdate}>Atualizar</button>
         : upd.url ? <a className="btn sm primary" href={upd.url} target="_blank" rel="noreferrer">Ver release</a> : null}

@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { UpdateInfo } from '../api';
 import type { Conn } from '../hooks';
-import { useTick } from '../hooks';
+import { MOBILE, useMedia, useTick } from '../hooks';
 import { cx } from '../format';
 import { PAGES, href, type Page } from '../router';
 
@@ -17,6 +17,9 @@ const I: Record<Page, ReactNode> = {
   ajustes: <><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><rect x="13" y="4.5" width="4" height="5" /><rect x="7" y="14.5" width="4" height="5" /></>,
 };
 
+/** No celular só estas cabem na barra inferior; as demais ficam em "Mais". */
+const MAIN: Page[] = ['geral', 'maquinas', 'terminal', 'runs'];
+
 interface Props {
   page: Page; conn: Conn; lastOk: number; update: UpdateInfo | null;
   badges: Partial<Record<Page, { text: string; tone?: 'amber' | 'red' | 'lime' }>>;
@@ -27,6 +30,53 @@ interface Props {
 export function Rail({ page, conn, lastOk, update, badges, notes }: Props) {
   useTick(1000, conn === 'down');
   const secs = lastOk ? Math.floor((Date.now() - lastOk) / 1000) : null;
+  const mobile = useMedia(MOBILE);
+  const [more, setMore] = useState(false);
+  useEffect(() => { setMore(false); }, [page, mobile]);
+  useEffect(() => {
+    if (!more) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setMore(false); };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, [more]);
+
+  const item = (p: (typeof PAGES)[number], i: number) => {
+    const b = badges[p.page];
+    return (
+      <a key={p.page} href={href(p.page)} onClick={() => setMore(false)} className={cx('nav-i', page === p.page && 'on')} aria-current={page === p.page ? 'page' : undefined} title={`${p.title} (tecla ${i + 1})`}>
+        <kbd>{i + 1}</kbd>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" aria-hidden="true">{I[p.page]}</svg>
+        {notes?.[p.page] ? <span className="note">{notes[p.page]}</span> : <span>{p.label}</span>}
+        {b && <em className={b.tone}>{b.text}</em>}
+      </a>
+    );
+  };
+  const live = (
+    <a className={cx('nav-live', 'c-' + conn)} href={href('ajustes')} onClick={() => setMore(false)}
+      title={conn === 'live' ? 'Ao vivo: atualiza a cada 2,5 s' : conn === 'down' ? 'Sem resposta do servidor' : 'Conectando…'}>
+      <i className="lamp" />
+      <b>{conn === 'live' ? 'AO VIVO' : conn === 'boot' ? 'LIGANDO' : 'SEM SINAL'}</b>
+      <span>{conn === 'down' && secs != null ? `há ${secs}s` : update ? `v${update.current.replace(/^v/i, '')}${update.available ? ' ↑' : ''}` : '2,5 s'}</span>
+    </a>
+  );
+
+  if (mobile) {
+    const rest = PAGES.filter((p) => !MAIN.includes(p.page));
+    return (
+      <nav className="nav" aria-label="Páginas">
+        {more && <div className="nav-scrim" onClick={() => setMore(false)} />}
+        {more && <div className="nav-sheet" id="nav-mais">{rest.map((p) => item(p, PAGES.indexOf(p)))}{live}</div>}
+        <div className="nav-items">
+          {PAGES.filter((p) => MAIN.includes(p.page)).map((p) => item(p, PAGES.indexOf(p)))}
+          <button type="button" className={cx('nav-i', (more || !MAIN.includes(page)) && 'on')} aria-expanded={more} aria-controls="nav-mais" onClick={() => setMore(!more)}>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+            <span>Mais</span>
+            {badges.ajustes && <em className={badges.ajustes.tone}>{badges.ajustes.text}</em>}
+          </button>
+        </div>
+      </nav>
+    );
+  }
   return (
     <nav className="nav" aria-label="Páginas">
       <a className="nav-logo" href={href('geral')} title="Colab Control">
@@ -36,24 +86,9 @@ export function Rail({ page, conn, lastOk, update, badges, notes }: Props) {
         </svg>
       </a>
       <div className="nav-items">
-        {PAGES.map((p, i) => {
-          const b = badges[p.page];
-          return (
-            <a key={p.page} href={href(p.page)} className={cx('nav-i', page === p.page && 'on')} aria-current={page === p.page ? 'page' : undefined} title={`${p.title} (tecla ${i + 1})`}>
-              <kbd>{i + 1}</kbd>
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" aria-hidden="true">{I[p.page]}</svg>
-              {notes?.[p.page] ? <span className="note">{notes[p.page]}</span> : <span>{p.label}</span>}
-              {b && <em className={b.tone}>{b.text}</em>}
-            </a>
-          );
-        })}
+        {PAGES.map(item)}
       </div>
-      <a className={cx('nav-live', 'c-' + conn)} href={href('ajustes')}
-        title={conn === 'live' ? 'Ao vivo: atualiza a cada 2,5 s' : conn === 'down' ? 'Sem resposta do servidor' : 'Conectando…'}>
-        <i className="lamp" />
-        <b>{conn === 'live' ? 'AO VIVO' : conn === 'boot' ? 'LIGANDO' : 'SEM SINAL'}</b>
-        <span>{conn === 'down' && secs != null ? `há ${secs}s` : update ? `v${update.current.replace(/^v/i, '')}${update.available ? ' ↑' : ''}` : '2,5 s'}</span>
-      </a>
+      {live}
     </nav>
   );
 }
