@@ -13,20 +13,22 @@ pack() { # pasta [saida] → imprime o caminho do .tgz
   local src="$1" out="${2:-}" rc=0
   [ -d "$src" ] || { echo "pasta não encontrada: '$src'" >&2; return 1; }
   [ -n "$out" ] || { mkdir -p "$HOME/.colab-monitor/pkg"; out="$HOME/.colab-monitor/pkg/$(basename "$(cd "$src" && pwd)")-$$-$RANDOM.tgz"; }
+  # ancora no início: o bsdtar (macOS) aplicaria "./target" também a "./src/target"; o GNU tar não precisa nem entende o "^"
+  local anchor="^"; case "$(tar --version 2>/dev/null)" in *GNU*) anchor="";; esac
   local ex=(--exclude=.git --exclude=node_modules --exclude=.venv --exclude=venv --exclude=__pycache__) d
   if [ "${COLAB_PUSH_KEEP_BUILD:-0}" != 1 ]; then
     ex+=(--exclude=.next --exclude=.gradle)
     # "target" também pode ser código-fonte: só sai o que está ao lado de Cargo.toml/pom.xml
     while IFS= read -r d; do
       if [ -f "$src/${d%/*}/Cargo.toml" ] || [ -f "$src/${d%/*}/pom.xml" ]; then
-        ex+=("--exclude=$(printf '%s' "$d" | sed 's/[][*?\\]/\\&/g')")
+        ex+=("--exclude=$anchor$(printf '%s' "$d" | sed 's/[][*?\\]/\\&/g')")
       fi
     done < <(cd "$src" && find . -type d \( -name .git -o -name node_modules -o -name .venv -o -name venv -o -name target -print \) -prune)
   fi
   # shellcheck disable=SC2086
   tar -czf "$out" -C "$src" "${ex[@]}" ${COLAB_PUSH_EXCLUDES:-} . || rc=$?
   # GNU tar: 1 = um arquivo mudou durante a leitura (o pacote vale). Qualquer outro erro: nunca enviar pacote incompleto.
-  if [ "$rc" -ne 0 ] && ! { [ "$rc" -eq 1 ] && tar --version 2>/dev/null | grep -q GNU; }; then
+  if [ "$rc" -ne 0 ] && ! { [ "$rc" -eq 1 ] && [ -z "$anchor" ]; }; then
     rm -f "$out"; echo "falhou ao empacotar '$src' (tar: $rc)" >&2; return 1
   fi
   echo "$out"

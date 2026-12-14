@@ -1,8 +1,8 @@
 // Scripts da skill contra um `colab` falso. Uso: bun test tests
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test';
-import { type Sandbox, SCRIPTS, sandbox } from './helpers';
+import { type Sandbox, SCRIPTS, sandbox, WIN } from './helpers';
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(180_000);
 let s: Sandbox;
 beforeEach(() => { s = sandbox(); });
 afterEach(() => s.cleanup());
@@ -19,6 +19,13 @@ test('push: exclui o build de Cargo/Maven, mas não código em pastas chamadas t
   project(); expect(s.run('colab-push.sh', ['--pack', 'p', 'o.tgz']).code).toBe(0);
   const files = listTar('o.tgz').filter((f) => !f.endsWith('/')).sort();
   expect(files).toEqual(['./Cargo.toml', './bin/run', './crates/x/Cargo.toml', './src/target/mod.rs', './we[i]rd/pom.xml']);
+});
+test.if(WIN)('push: o tar do sistema (bsdtar, como no macOS) também preserva src/target', () => {
+  project(); s.bash('mkdir -p bsd; printf \'#!/bin/sh\\nexec /c/Windows/System32/tar.exe "$@"\\n\' > bsd/tar; chmod +x bsd/tar');
+  const r = s.bash(`PATH="$PWD/bsd:$PATH"; tar --version; bash '${s.posix(SCRIPTS)}/colab-push.sh' --pack p o.tgz`);
+  expect(r.out).toContain('bsdtar'); expect(r.code).toBe(0);
+  const files = listTar('o.tgz');
+  expect(files).toContain('./src/target/mod.rs'); expect(files).not.toContain('./target/a'); expect(files).not.toContain('./we[i]rd/target/a');
 });
 test('push: COLAB_PUSH_KEEP_BUILD=1 envia o build', () => {
   project(); s.run('colab-push.sh', ['--pack', 'p', 'o.tgz'], { COLAB_PUSH_KEEP_BUILD: '1' });
@@ -53,8 +60,13 @@ test('sh: um __EXIT__ impresso pelo próprio comando não engana o exit code', (
   s.alive('m'); expect(s.run('colab-sh.sh', ['m', 'echo __EXIT__=0; exit 3']).code).toBe(3);
 });
 test('sh: saída com bytes NUL não estraga o exit code', () => {
-  s.alive('m'); const r = s.run('colab-sh.sh', ['m', "printf 'a\\0b\\n'; exit 0"], {}, 12_000);
+  s.alive('m'); const r = s.run('colab-sh.sh', ['m', "printf 'a\\0b\\n'; exit 0"], {}, 40_000);
   expect(r.code).toBe(0);
+});
+
+test('bg: saída grande chega inteira, com o exit code', () => {
+  s.alive('m'); const r = s.run('colab-bg.sh', ['m', 'seq 1 60000; exit 4'], { COLAB_BG_POLL: '1', COLAB_BG_MAX_FAILS: '2' });
+  expect(r.code).toBe(4); expect(r.out).toMatch(/(^|\n)1\n2\n/); expect(r.out).toContain('\n59999\n60000\n');
 });
 
 // ---------- progresso (_op.sh) ----------

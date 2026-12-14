@@ -23,7 +23,8 @@ G_ROOT="$HOME/.colab-monitor/groups"; EV="$HOME/.colab-monitor/events.log"; mkdi
 MAX_SESSIONS="${COLAB_MAX_SESSIONS:-4}"
 ev() { echo "$(date +%s) $*" >> "$EV"; }
 sessions() { "$C" sessions < /dev/null 2>/dev/null; }
-alive() { sessions | grep -q "^\[$1\]"; }
+# sem pipe: com pipefail, o grep -q sai cedo, o colab morre por SIGPIPE e a máquina ligada pareceria desligada (e seria duplicada)
+alive() { local s; s=$(sessions); grep -q "^\[$1\]" <<< "$s"; }
 cores_of() { case "$1" in *L4*|*A100*|*H100*) echo 12;; *T4*) echo 2;; *High-RAM*|*High*) echo 8;; *) echo 2;; esac; }
 valid_name() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,20}$ ]]; }   # vira caminho em disco: nunca aceitar / ou ..
 need_group() { valid_name "$1" && [ -d "$G_ROOT/$1" ] || { echo "grupo '$1' não existe (bash colab-group.sh list)"; exit 1; }; }
@@ -36,7 +37,7 @@ try_new() { # sessao, args... → 0 se READY
   local n="$1"; shift
   date +%s000 > "$HOME/.colab-monitor/seen/$n"
   local out; out=$("$C" new -s "$n" "$@" < /dev/null 2>&1 | tail -1)
-  if echo "$out" | grep -q READY; then return 0; fi
+  if grep -q READY <<< "$out"; then return 0; fi
   echo "    recusado ($*): $(echo "$out" | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-110)" >&2; return 1
 }
 
@@ -90,7 +91,7 @@ case "$CMD" in
   list)
     S=$(sessions)
     for D in "$G_ROOT"/*/; do [ -d "$D" ] || continue; G=$(basename "$D"); live=0; tot=0
-      while read -r n _; do [ -n "$n" ] || continue; tot=$((tot + 1)); echo "$S" | grep -q "^\[$n\]" && live=$((live + 1)); done < "$D/members"
+      while read -r n _; do [ -n "$n" ] || continue; tot=$((tot + 1)); grep -q "^\[$n\]" <<< "$S" && live=$((live + 1)); done < "$D/members"
       echo "$G  dono=$(cat "$D/owner")  vivos=$live/$tot  criado=$(day "$(cat "$D/created")")  $(cat "$D/purpose" 2>/dev/null)"
     done ;;
   status)
@@ -121,9 +122,9 @@ case "$CMD" in
     G="${1:?grupo}"; need_group "$G"
     # o registro só é apagado quando TODAS pararam de verdade: sem ele, uma máquina ligada seguiria gastando sem dono
     S=$(sessions) || { echo "não consegui listar as sessões do Colab; nada foi desligado e o grupo $G foi mantido. Tente de novo."; exit 1; }
-    for n in $(members "$G"); do echo "$S" | grep -q "^\[$n\]" && "$C" stop -s "$n" < /dev/null 2>&1 | tail -1; done
+    for n in $(members "$G"); do grep -q "^\[$n\]" <<< "$S" && "$C" stop -s "$n" < /dev/null 2>&1 | tail -1; done
     for try in 1 2 3; do   # a lista do Colab pode demorar um pouco a refletir o desligamento
-      left=""; if S=$(sessions); then for n in $(members "$G"); do echo "$S" | grep -q "^\[$n\]" && left="$left $n"; done; else left=" (não consegui confirmar)"; fi
+      left=""; if S=$(sessions); then for n in $(members "$G"); do grep -q "^\[$n\]" <<< "$S" && left="$left $n"; done; else left=" (não consegui confirmar)"; fi
       [ -z "$left" ] && break; [ "$try" = 3 ] || sleep 2
     done
     [ -z "$left" ] || { ev "group-down $G -> fail:$left"; echo "ainda ligadas:$left. O grupo $G foi mantido; rode de novo: colab-group.sh down $G"; exit 1; }

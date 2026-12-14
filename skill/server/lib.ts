@@ -42,18 +42,19 @@ export async function download(url: string, to: string, o: { sha256?: string; id
   let timer: Timer | undefined, reject!: (e: Error) => void;
   const stall = new Promise<never>((_, r) => { reject = r; }); stall.catch(() => {});
   const beat = () => { clearTimeout(timer); timer = setTimeout(() => { reject(stalled); ac.abort(); }, idleMs); };
-  const file = createWriteStream(to), opened = new Promise<void>((ok, no) => { file.once('open', () => ok()); file.once('error', no); });
+  const file = createWriteStream(to), broken = new Promise<never>((_, no) => { file.on('error', no); }); broken.catch(() => {});
+  const on = (ev: string) => Promise.race([new Promise<void>((ok) => { file.once(ev, () => ok()); }), broken, stall]);
   try {
-    await opened; beat();
+    beat(); await on('open');
     const r = await Promise.race([fetch(url, { headers: { 'user-agent': 'colab-control' }, signal: ac.signal }), stall]);
     if (!r.ok || !r.body) throw new Error(`download falhou (${r.status}): ${url}`);
     const hash = createHash('sha256'), reader = r.body.getReader();
     for (;;) {
       const { done, value } = await Promise.race([reader.read(), stall]); if (done) break;
       beat(); hash.update(value);
-      if (!file.write(value)) await new Promise<void>((ok, no) => { file.once('drain', () => ok()); file.once('error', no); });
+      if (!file.write(value)) await on('drain');
     }
-    await new Promise<void>((ok, no) => { file.once('error', no); file.end(() => ok()); });
+    const closed = on('finish'); file.end(); await closed;
     const got = hash.digest('hex');
     if (o.sha256 && got !== o.sha256.toLowerCase()) throw new Error(`arquivo baixado não confere com o publicado (sha256): ${url}`);
   } catch (e) {

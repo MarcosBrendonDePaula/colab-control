@@ -20,7 +20,7 @@ q() { COLAB_NO_RECORD=1 COLAB_MONITOR=0 bash "$HERE/colab-sh.sh" "$S" "$1" 120 2
 if [ -z "${COLAB_BG_ID:-}" ]; then
   B64=$(printf '%s' "$CMD" | base64 | tr -d '\n')
   out=$(q "mkdir -p $RD && echo $B64 | base64 -d > $RD/$ID.sh && cd /content && nohup bash -c 'bash -l $RD/$ID.sh > $RD/$ID.log 2>&1; echo \$? > $RD/$ID.rc' >/dev/null 2>&1 & echo __STARTED__")
-  echo "$out" | grep -q __STARTED__ || { echo "$out" | tee -a "$RUN/out.log"; echo "[colab-bg] não consegui iniciar na VM" | tee -a "$RUN/out.log"; finish 255; exit 255; }
+  grep -q __STARTED__ <<< "$out" || { echo "$out" | tee -a "$RUN/out.log"; echo "[colab-bg] não consegui iniciar na VM" | tee -a "$RUN/out.log"; finish 255; exit 255; }
 fi
 echo "[colab-bg] id=$ID (rodando destacado na VM; log em $RD/$ID.log)" | tee -a "$RUN/out.log" >&2
 
@@ -28,7 +28,7 @@ off=0; fails=0; gone=0
 while :; do
   : > "$RUN/beat"   # sinal de vida para o vigia do painel (a VM fica IDLE e pode não haver saída nova)
   out=$(q "$(colab_alive_q "$ID.sh")sz=\$(stat -c%s $RD/$ID.log 2>/dev/null || echo 0); echo __SZ__=\$sz; tail -c +$((off + 1)) $RD/$ID.log 2>/dev/null | head -c \$((sz - $off)); echo; echo __RC__=\$(cat $RD/$ID.rc 2>/dev/null); echo __AL__=\$al")
-  if ! echo "$out" | grep -q '^__SZ__='; then
+  if ! grep -q '^__SZ__=' <<< "$out"; then
     fails=$((fails + 1)); echo "[colab-bg] consulta falhou ($fails/$MAXF), tentando de novo…" >> "$RUN/out.log"
     [ "$fails" -ge "$MAXF" ] && { echo "[colab-bg] sem conexão com a VM; o comando pode seguir lá. Retome com: COLAB_BG_ID=$ID bash $HERE/colab-bg.sh $S \"\"" | tee -a "$RUN/out.log" >&2; finish 255; exit 255; }
     sleep $((POLL * 2)); continue
@@ -40,7 +40,7 @@ while :; do
   rc=$(echo "$out" | sed -n 's/^__RC__=\([0-9]*\).*/\1/p' | tail -1)
   [ -n "$rc" ] && { echo "__EXIT__=$rc" >> "$RUN/out.log"; finish "$rc"; exit "$rc"; }
   # duas consultas seguidas sem processo e sem rc: morreu sem gravar o código (kill, falta de memória, VM trocada)
-  if echo "$out" | grep -q '^__AL__=0'; then gone=$((gone + 1)); else gone=0; fi
+  if grep -q '^__AL__=0' <<< "$out"; then gone=$((gone + 1)); else gone=0; fi
   [ "$gone" -ge 2 ] && { echo "[colab-bg] o processo na VM terminou sem gravar o código de saída (morto? falta de memória?)" | tee -a "$RUN/out.log" >&2; finish 255; exit 255; }
   sleep "$POLL"
 done

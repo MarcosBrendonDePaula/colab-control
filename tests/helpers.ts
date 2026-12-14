@@ -19,7 +19,7 @@ for ((i = 1; i <= $#; i++)); do [ "${'$'}{!i}" = -s ] && { j=$((i + 1)); s="${'$
 lock() { until mkdir "$F/lock" 2>/dev/null; do sleep 0.05; done; trap 'rmdir "$F/lock"' EXIT; }   # máquinas em paralelo
 case "$cmd" in
   sessions) [ -f "$F/sessions-fail" ] && { echo "HTTP 500" >&2; exit 1; }
-    while read -r n; do echo "[$n] m-1 | Hardware: CPU | Shape: Standard"; done < "$F/alive" ;;
+    while read -r n; do echo "[$n] m-1 | Hardware: CPU | Shape: Standard"; sleep 0.05; done < "$F/alive" ;;
   usage) echo "balance: 100.00"; echo "rate: 0.10" ;;
   status) echo "Status: IDLE" ;;
   new) lock; echo "$s" >> "$F/alive"; echo "Creating session '$s'..."; echo "Session READY." ;;
@@ -48,12 +48,12 @@ export function sandbox() {
     alive: (...names: string[]) => writeFileSync(join(fake, 'alive'), names.map((n) => n + '\n').join('')),
     aliveNow: () => readFileSync(join(fake, 'alive'), 'utf8').trim().split('\n').filter(Boolean),
     /** roda um script da skill */
-    run(script: string, args: string[], extra: Record<string, string> = {}, timeout = 25_000) {
+    run(script: string, args: string[], extra: Record<string, string> = {}, timeout = 90_000) {
       const r = Bun.spawnSync([BASH, posix(join(SCRIPTS, script)), ...args], { cwd: home, env: { ...env, ...extra }, stdin: 'ignore', timeout });
       return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
     },
     bash(code: string) {
-      const r = Bun.spawnSync([BASH, '-c', code], { cwd: home, env, stdin: 'ignore', timeout: 25_000 });
+      const r = Bun.spawnSync([BASH, '-c', code], { cwd: home, env, stdin: 'ignore', timeout: 90_000 });
       return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
     },
     cleanup() { rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); },

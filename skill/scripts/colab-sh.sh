@@ -59,7 +59,7 @@ if [ -z "$RC" ] && [ "${COLAB_SH_INNER:-0}" != 1 ]; then
     : > "$RUN/beat"   # sinal de vida para o vigia do painel (a VM fica IDLE e pode não haver saída nova)
     out=$(COLAB_SH_INNER=1 COLAB_NO_RECORD=1 COLAB_MONITOR=0 bash "$HERE/colab-sh.sh" "$S" \
       "$(colab_alive_q "$RID.sh")tail -n +$((n + 1)) $RD/$RID.log 2>/dev/null; echo; echo __RC__=\$(cat $RD/$RID.rc 2>/dev/null); echo __AL__=\$al" 120 2>&1)
-    if ! echo "$out" | grep -q '^__RC__='; then
+    if ! grep -q '^__RC__=' <<< "$out"; then
       fails=$((fails + 1)); [ "$fails" -ge "$MAXF" ] && { RC=255; echo "[colab-sh] não consegui reconectar; o comando pode seguir na VM (log: $RD/$RID.log)." | tee -a "$RUN/out.log" >&2; break; }
       sleep 6; continue
     fi
@@ -68,7 +68,7 @@ if [ -z "$RC" ] && [ "${COLAB_SH_INNER:-0}" != 1 ]; then
     if [ -n "$chunk" ]; then printf '%s\n' "$chunk" | tee -a "$RUN/out.log"; n=$((n + $(printf '%s\n' "$chunk" | wc -l))); fi
     RC=$(echo "$out" | sed -n 's/^__RC__=\([0-9][0-9]*\).*/\1/p' | tail -1)
     [ -n "$RC" ] && { echo "__EXIT__=$RC" >> "$RUN/out.log"; break; }
-    if echo "$out" | grep -q '^__AL__=0'; then gone=$((gone + 1)); else gone=0; fi
+    if grep -q '^__AL__=0' <<< "$out"; then gone=$((gone + 1)); else gone=0; fi
     [ "$gone" -ge 2 ] && { RC=255; echo "[colab-sh] o processo na VM terminou sem gravar o código de saída (morto? falta de memória?)" | tee -a "$RUN/out.log" >&2; break; }
     sleep 4
   done
