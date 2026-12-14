@@ -51,7 +51,7 @@ Start-Process powershell -ArgumentList '-NoExit','-Command','colab new'     # Wi
 
 ```bash
 bash $SK/colab-new.sh tests --high-mem --push /caminho/do/projeto   # empacota ENQUANTO a máquina liga e envia ao ficar pronta → /content/proj
-# reusando uma máquina já ligada: bash $SK/colab-push.sh tests /caminho/do/projeto   (APAGA o destino antes)
+# reusando uma máquina já ligada: bash $SK/colab-push.sh tests /caminho/do/projeto   (APAGA o destino antes; --no-clean como 1º argumento extrai por cima e preserva o cache de build)
 bash $SK/colab-sh.sh tests "cd /content/proj && pip -q install -r requirements.txt && python -m pytest -q --junitxml=reports/junit.xml"
 echo $?                                                # exit code REAL do comando remoto
 cd /pasta/local && MSYS_NO_PATHCONV=1 colab download -s tests /content/proj/reports/junit.xml ./junit.xml < /dev/null
@@ -62,7 +62,8 @@ colab stop -s tests < /dev/null                        # só se você criou
 - `colab-sh.sh <sessao> "<bash>" [timeout_s=0]`: saída em tempo real (o `colab exec` puro só roda Python e corta após 30 s sem saída).
 - **Nunca empacote depois de ligar**: use `--push` no `colab-new.sh`/`colab-group.sh create`, ou `colab-push.sh --pack <pasta>` antes e passe o `.tgz` (o mesmo pacote serve para várias máquinas).
 - O painel mostra a preparação com etapas e barra de progresso (pedindo → alocando → enviando projeto → pronta).
-- `colab-push.sh`: exclui `.git node_modules .venv venv __pycache__`; mais exclusões: `COLAB_PUSH_EXCLUDES="--exclude=dist"`.
+- `colab-push.sh`: exclui `.git node_modules .venv venv __pycache__ .next .gradle` e o `target/` ao lado de `Cargo.toml`/`pom.xml` (`COLAB_PUSH_KEEP_BUILD=1` envia esses artefatos de build); mais exclusões: `COLAB_PUSH_EXCLUDES="--exclude=dist"`.
+- **Editar e recompilar na mesma máquina → `colab-push.sh --no-clean <sessao> <pasta>`**: mantém na VM o que já foi compilado. Arquivos apagados localmente continuam na VM; para espelhar, envie sem a opção.
 - `upload`/`download` movem **um arquivo**; vários → `tar czf` remoto e baixe o `.tgz`.
 - VM: Ubuntu, root, `apt-get` livre, Python pronto. **Sem Docker.** Tudo some ao parar a sessão.
 
