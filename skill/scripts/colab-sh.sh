@@ -20,11 +20,28 @@ date +%s > "$RUN/start"
 cat /proc/$$/winpid > "$RUN/pid" 2>/dev/null || echo $$ > "$RUN/pid"
 finish() { [ -f "$RUN/rc" ] || { echo "$1" > "$RUN/rc"; date +%s > "$RUN/end"; }; }
 cleanup() { [ "${COLAB_NO_RECORD:-0}" = 1 ] && rm -rf "$RUN"; }
-trap 'finish 130; cleanup; exit 130' INT; trap 'finish 143; cleanup; exit 143' TERM HUP; trap 'finish 1; cleanup' EXIT
+# encerra o `colab exec` deste comando (no Windows, pela árvore: o colab.exe é um lançador do python.exe)
+kill_colab() {
+  local p w; p="$(cat "$RUN/cpid" 2>/dev/null)"; [ -n "$p" ] || return 0
+  if w="$(cat "/proc/$p/winpid" 2>/dev/null)" && [ -n "$w" ]; then MSYS_NO_PATHCONV=1 taskkill /T /F /PID "$w"; else kill "$p"; fi >/dev/null 2>&1
+}
+trap 'kill_colab; finish 130; cleanup; exit 130' INT; trap 'kill_colab; finish 143; cleanup; exit 143' TERM HUP; trap 'finish 1; cleanup' EXIT
 
 RID="r$(date +%s)$$$RANDOM"; RD="/content/.colab-runs"
 B64=$(printf '%s' "$CMD" | base64 | tr -d '\n')
-"$C" exec -s "$S" --timeout "$T" <<PY 2>&1 | tee "$RUN/out.log"
+# Quando a conexão cai, o colab mostra o erro mas NÃO encerra (uma thread do websocket segura o processo): sem este vigia,
+# a reconexão abaixo nunca começaria. Encerrar por engano não faz mal: o comando segue destacado na VM e é retomado.
+# Consultas internas (COLAB_NO_RECORD) são curtas e têm também um limite total.
+( hits=0; t=0; cap=0; [ "${COLAB_NO_RECORD:-0}" = 1 ] && cap="${COLAB_SH_QUERY_MAX:-90}"
+  while sleep 3; do
+    t=$((t + 3))
+    case "$(tail -c 400 "$RUN/out.log" 2>/dev/null | tr -d '\000\r' | grep -a '[^[:space:]]' | tail -1)" in
+      "RuntimeError: Connection was lost"*|"RuntimeError: Kernel "*" before the code finished"*|"TimeoutError: Timeout waiting for "*) hits=$((hits + 1));;
+      *) hits=0;;
+    esac
+    if [ "$hits" -ge 2 ] || { [ "$cap" -gt 0 ] && [ "$t" -ge "$cap" ]; }; then kill_colab; break; fi
+  done ) > /dev/null 2>&1 & WATCH=$!
+{ "$C" exec -s "$S" --timeout "$T" <<PY 2>&1 &
 import subprocess, base64, os, sys, time
 d = "$RD"; os.makedirs(d, exist_ok=True)
 log, rcf, sh = f"{d}/$RID.log", f"{d}/$RID.rc", f"{d}/$RID.sh"
@@ -47,6 +64,8 @@ while True:
         time.sleep(0.2)
 print(f"\n__EXIT__={open(rcf).read().strip()}", flush=True)
 PY
+  echo $! > "$RUN/cpid"; wait $! 2>/dev/null; } | tee "$RUN/out.log"
+{ kill "$WATCH"; wait "$WATCH"; } 2>/dev/null
 RC=$(grep -a -o '__EXIT__=[0-9]*' "$RUN/out.log" | tail -1 | cut -d= -f2)
 
 if [ -z "$RC" ] && [ "${COLAB_SH_INNER:-0}" != 1 ]; then

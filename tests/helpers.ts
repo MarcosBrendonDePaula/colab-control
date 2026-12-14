@@ -26,8 +26,14 @@ case "$cmd" in
   stop) [ -f "$F/stop-fail" ] && { echo "HTTP 500" >&2; exit 1; }
     lock; grep -vx -- "$s" "$F/alive" > "$F/alive.tmp"; mv "$F/alive.tmp" "$F/alive"; echo "Session '$s' terminated." ;;
   upload) src="$(cygpath -u "$3" 2>/dev/null || echo "$3")"; mkdir -p "$F/vm"; cp "$src" "$F/vm/${'$'}{4#/content/}" ;;
-  exec) b64="$(sed -n 's/.*b64decode("\([^"]*\)").*/\1/p')"; c="$(printf '%s' "$b64" | base64 -d)"; mkdir -p "$F/vm"
-    printf '%s' "${'$'}{c//\/content/$F/vm}" > "$F/cmd.$$"; bash "$F/cmd.$$" < /dev/null 2>&1; rc=$?; rm -f "$F/cmd.$$"; printf '\n__EXIT__=%s\n' "$rc" ;;
+  exec) cat > "$F/in.$$"; sed -n 's#.*{d}/\(r[0-9]*\)\.log.*#\1#p' "$F/in.$$" > "$F/rid.$$"; b64="$(sed -n 's/.*b64decode("\([^"]*\)").*/\1/p' "$F/in.$$")"; c="$(printf '%s' "$b64" | base64 -d)"; mkdir -p "$F/vm"
+    printf '%s' "${'$'}{c//\/content/$F/vm}" > "$F/cmd.$$"
+    if [ -f "$F/drop" ]; then   # queda: o comando termina na VM, mas o colab mostra o erro e fica PRESO, como o de verdade
+      rm -f "$F/drop"; mkdir -p "$F/vm/.colab-runs"; r="$F/vm/.colab-runs/$(cat "$F/rid.$$")"
+      bash "$F/cmd.$$" > "$r.log" 2>&1 < /dev/null; echo $? > "$r.rc"; head -1 "$r.log"
+      echo "Traceback (most recent call last)"; echo "RuntimeError: Connection was lost."; exec sleep 600
+    fi
+    bash "$F/cmd.$$" < /dev/null 2>&1; rc=$?; rm -f "$F/cmd.$$"; printf '\n__EXIT__=%s\n' "$rc" ;;
 esac
 `;
 

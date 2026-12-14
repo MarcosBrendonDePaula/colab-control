@@ -64,6 +64,17 @@ test('sh: saída com bytes NUL não estraga o exit code', () => {
   expect(r.code).toBe(0);
 });
 
+test('sh: conexão cai e o colab fica preso: reconecta, recupera o resto e devolve o exit code', () => {
+  s.alive('m'); s.write('fake/drop', ''); const t = Date.now();
+  const r = s.run('colab-sh.sh', ['m', 'echo um; echo dois; exit 5']);
+  expect(r.code).toBe(5); expect(r.out).toContain('reconectando'); expect(r.out).toMatch(/^dois$/m);
+  expect(Date.now() - t).toBeLessThan(80_000);
+});
+test('bg: queda numa consulta não encerra o acompanhamento', () => {
+  s.alive('m'); const p = `(sleep 1; touch '${s.posix(s.path('fake', 'drop'))}') & sleep 4; echo fim; exit 6`;
+  const r = s.run('colab-bg.sh', ['m', p], { COLAB_BG_POLL: '1' });
+  expect(s.has('fake/drop')).toBe(false); expect(r.code).toBe(6); expect(r.out).toContain('fim');
+});
 test('bg: saída grande chega inteira, com o exit code', () => {
   s.alive('m'); const r = s.run('colab-bg.sh', ['m', 'seq 1 60000; exit 4'], { COLAB_BG_POLL: '1', COLAB_BG_MAX_FAILS: '2' });
   expect(r.code).toBe(4); expect(r.out).toMatch(/(^|\n)1\n2\n/); expect(r.out).toContain('\n59999\n60000\n');
