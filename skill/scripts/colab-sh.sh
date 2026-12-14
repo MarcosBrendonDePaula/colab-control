@@ -47,7 +47,7 @@ while True:
         time.sleep(0.2)
 print(f"\n__EXIT__={open(rcf).read().strip()}", flush=True)
 PY
-RC=$(grep -o '__EXIT__=[0-9]*' "$RUN/out.log" | tail -1 | cut -d= -f2)
+RC=$(grep -a -o '__EXIT__=[0-9]*' "$RUN/out.log" | tail -1 | cut -d= -f2)
 
 if [ -z "$RC" ] && [ "${COLAB_SH_INNER:-0}" != 1 ]; then
   # conexão perdida (ou o colab exec morreu): o comando segue na VM — reconecta e busca o resto pelo log

@@ -1,5 +1,4 @@
 // Scripts da skill contra um `colab` falso. Uso: bun test tests
-// test.failing = bug conhecido, ainda não corrigido. Ao corrigir, o teste passa a acusar: troque por test().
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test';
 import { type Sandbox, SCRIPTS, sandbox } from './helpers';
 
@@ -39,7 +38,7 @@ test('push: avisa de .sh com CRLF', () => {
   expect(s.run('colab-push.sh', ['m', 'p']).out).toContain('CRLF');
 });
 
-test.failing('push: pasta inexistente dá erro e não apaga o projeto que está na VM', () => {
+test('push: pasta inexistente dá erro e não apaga o projeto que está na VM', () => {
   s.alive('m'); s.write('fake/vm/proj/importante', 'x');
   const r = s.run('colab-push.sh', ['m', 'nao-existe']);
   expect(s.has('fake/vm/proj/importante')).toBe(true); expect(r.code).not.toBe(0);
@@ -53,7 +52,7 @@ test('sh: devolve o exit code e a saída do comando', () => {
 test('sh: um __EXIT__ impresso pelo próprio comando não engana o exit code', () => {
   s.alive('m'); expect(s.run('colab-sh.sh', ['m', 'echo __EXIT__=0; exit 3']).code).toBe(3);
 });
-test.failing('sh: saída com bytes NUL não estraga o exit code', () => {
+test('sh: saída com bytes NUL não estraga o exit code', () => {
   s.alive('m'); const r = s.run('colab-sh.sh', ['m', "printf 'a\\0b\\n'; exit 0"], {}, 12_000);
   expect(r.code).toBe(0);
 });
@@ -65,15 +64,15 @@ const opJson = (out: string) => {
   return JSON.parse(s.read('.colab-monitor/ops/x.json'));
 };
 test('op: aspas e barras geram JSON válido', () => { expect(opJson('erro "a" em C:\\b').out).toBe('erro "a" em C:\\b'); });
-test.failing('op: cortar uma saída longa no meio de um escape mantém o JSON válido', () => { expect(opJson('a'.repeat(399) + '"resto').status).toBe('fail'); });
-test.failing('op: caracteres de controle (cores ANSI) mantêm o JSON válido', () => { expect(opJson('\x1b[31merro\x1b[0m').status).toBe('fail'); });
+test('op: cortar uma saída longa no meio de um escape mantém o JSON válido', () => { expect(opJson('a'.repeat(399) + '"resto').status).toBe('fail'); });
+test('op: caracteres de controle (cores ANSI) mantêm o JSON válido', () => { expect(opJson('\x1b[31merro\x1b[0m').status).toBe('fail'); });
 
 // ---------- colab-new ----------
 test('new: liga a máquina e envia o projeto', () => {
   s.write('p/a.txt', 'x'); expect(s.run('colab-new.sh', ['m', '--push', 'p']).code).toBe(0);
   expect(s.aliveNow()).toEqual(['m']); expect(s.has('fake/vm/proj/a.txt')).toBe(true);
 });
-test.failing('new: pasta inexistente no --push não liga (e cobra) uma máquina', () => {
+test('new: pasta inexistente no --push não liga (e cobra) uma máquina', () => {
   expect(s.run('colab-new.sh', ['m', '--push', 'nao-existe']).code).not.toBe(0);
   expect(s.calls().filter((c) => c.startsWith('new '))).toEqual([]);
 });
@@ -87,24 +86,31 @@ test('group: cria, completa sem duplicar e desliga só os seus membros', () => {
   expect(s.run('colab-group.sh', ['down', 'g']).code).toBe(0);
   expect(s.aliveNow()).toEqual(['outra']); expect(s.has('.colab-monitor/groups/g')).toBe(false);
 });
+test('group: list, status e plan; GPU vai em maiúsculas para o colab', () => {
+  expect(s.run('colab-group.sh', ['create', 'g', 'L4', 'cpu', '--owner', 'eu']).code).toBe(0);
+  expect(s.calls().some((c) => c.startsWith('new ') && c.includes('--gpu L4'))).toBe(true);
+  expect(s.run('colab-group.sh', ['list']).out).toMatch(/g {2}dono=eu {2}vivos=2\/2 {2}criado=\d\d\/\d\d \d\d:\d\d/);
+  expect(s.run('colab-group.sh', ['status', 'g']).out).toContain('g-2  cpu');
+  expect(s.run('colab-group.sh', ['plan', 'g', '1']).out.trim()).toMatch(/^g-1:1,2,? g-2:3,4,?$/);
+});
 test('group: respeita o limite de sessões', () => {
   const r = s.run('colab-group.sh', ['create', 'g', 'cpu*3'], { COLAB_MAX_SESSIONS: '2' });
   expect(r.code).not.toBe(0); expect(s.aliveNow()).toEqual(['g-1', 'g-2']);
 });
-test.failing('group create: envio do projeto que falha não é dado como sucesso', () => {
+test('group create: envio do projeto que falha não é dado como sucesso', () => {
   const r = s.run('colab-group.sh', ['create', 'g', 'cpu', '--push', 'nao-existe']);
   expect(r.code).not.toBe(0);
 });
-test.failing('group down: se o desligamento falha, não esquece o grupo nem diz que desligou', () => {
+test('group down: se o desligamento falha, não esquece o grupo nem diz que desligou', () => {
   group('g', 'g-1'); s.alive('g-1'); s.write('fake/stop-fail', '');
   const r = s.run('colab-group.sh', ['down', 'g']);
   expect(s.aliveNow()).toEqual(['g-1']); expect(s.has('.colab-monitor/groups/g/members')).toBe(true); expect(r.code).not.toBe(0);
 });
-test.failing('group down: sem conseguir listar as sessões, não esquece o grupo', () => {
+test('group down: sem conseguir listar as sessões, não esquece o grupo', () => {
   group('g', 'g-1'); s.alive('g-1'); s.write('fake/sessions-fail', '');
   s.run('colab-group.sh', ['down', 'g']); expect(s.has('.colab-monitor/groups/g/members')).toBe(true);
 });
-test.failing('group down: nome com ../ não apaga pastas fora de groups/', () => {
+test('group down: nome com ../ não apaga pastas fora de groups/', () => {
   group('g'); s.write('.colab-monitor/runs/importante/out.log', 'x');
   s.run('colab-group.sh', ['down', '../runs']); expect(s.has('.colab-monitor/runs/importante/out.log')).toBe(true);
 });
@@ -116,11 +122,11 @@ test('parallel: roda cada parte uma vez e só dá 0 se todas passarem', () => {
   for (const [f, p] of [['a-1', 1], ['a-2', 2], ['b-3', 3]]) expect(s.read(`o/${f}.log`)).toContain(`parte ${p}/3`);
   expect(parallel('[ {PART} != 2 ]').code).toBe(1); expect(s.read('o/a-2.rc').trim()).toBe('1');
 });
-test.failing('parallel: STOP_WHEN_DONE desliga também a máquina cujo setup falhou', () => {
+test('parallel: STOP_WHEN_DONE desliga também a máquina cujo setup falhou', () => {
   s.alive('a', 'b'); expect(parallel('true', 'exit 1', { STOP_WHEN_DONE: '1' }).code).toBe(1);
   expect(s.aliveNow()).toEqual([]);
 });
-test.failing('parallel: repetir no mesmo OUTDIR não herda a falha anterior', () => {
+test('parallel: repetir no mesmo OUTDIR não herda a falha anterior', () => {
   s.alive('a', 'b'); expect(parallel('true', 'exit 1').code).toBe(1);
   expect(parallel('true').code).toBe(0);
 });

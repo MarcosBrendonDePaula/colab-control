@@ -16,14 +16,15 @@ const FAKE_COLAB = String.raw`#!/usr/bin/env bash
 F="$(cd "$(dirname "$0")" && pwd)"; echo "$*" >> "$F/calls"; touch "$F/alive"
 cmd="$1"; shift; s=""
 for ((i = 1; i <= $#; i++)); do [ "${'$'}{!i}" = -s ] && { j=$((i + 1)); s="${'$'}{!j}"; }; done
+lock() { until mkdir "$F/lock" 2>/dev/null; do sleep 0.05; done; trap 'rmdir "$F/lock"' EXIT; }   # máquinas em paralelo
 case "$cmd" in
   sessions) [ -f "$F/sessions-fail" ] && { echo "HTTP 500" >&2; exit 1; }
     while read -r n; do echo "[$n] m-1 | Hardware: CPU | Shape: Standard"; done < "$F/alive" ;;
   usage) echo "balance: 100.00"; echo "rate: 0.10" ;;
   status) echo "Status: IDLE" ;;
-  new) echo "$s" >> "$F/alive"; echo "Creating session '$s'..."; echo "Session READY." ;;
+  new) lock; echo "$s" >> "$F/alive"; echo "Creating session '$s'..."; echo "Session READY." ;;
   stop) [ -f "$F/stop-fail" ] && { echo "HTTP 500" >&2; exit 1; }
-    grep -vx -- "$s" "$F/alive" > "$F/alive.tmp"; mv "$F/alive.tmp" "$F/alive"; echo "Session '$s' terminated." ;;
+    lock; grep -vx -- "$s" "$F/alive" > "$F/alive.tmp"; mv "$F/alive.tmp" "$F/alive"; echo "Session '$s' terminated." ;;
   upload) src="$(cygpath -u "$3" 2>/dev/null || echo "$3")"; mkdir -p "$F/vm"; cp "$src" "$F/vm/${'$'}{4#/content/}" ;;
   exec) b64="$(sed -n 's/.*b64decode("\([^"]*\)").*/\1/p')"; c="$(printf '%s' "$b64" | base64 -d)"; mkdir -p "$F/vm"
     printf '%s' "${'$'}{c//\/content/$F/vm}" > "$F/cmd.$$"; bash "$F/cmd.$$" < /dev/null 2>&1; rc=$?; rm -f "$F/cmd.$$"; printf '\n__EXIT__=%s\n' "$rc" ;;

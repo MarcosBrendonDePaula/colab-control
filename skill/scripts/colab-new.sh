@@ -8,6 +8,7 @@ N="$1"; shift
 PUSH=""; DEST="/content/proj"; ARGS=()
 while [ $# -gt 0 ]; do case "$1" in --push) PUSH="$2"; shift 2;; --dest) DEST="$2"; shift 2;; *) ARGS+=("$1"); shift;; esac; done
 set -- "${ARGS[@]+"${ARGS[@]}"}"
+[ -z "$PUSH" ] || [ -d "$PUSH" ] || [ -f "$PUSH" ] || { echo "pasta ou pacote não encontrado: '$PUSH' (nenhuma máquina foi ligada)" >&2; exit 1; }
 PKG=""; PACKP=""
 if [ -n "$PUSH" ]; then   # começa a empacotar já, enquanto o Colab aloca a máquina
   if [ -f "$PUSH" ]; then PKG="$PUSH"; else PKG="$(mktemp -u).tgz"; bash "$HERE/colab-push.sh" --pack "$PUSH" "$PKG" >/dev/null & PACKP=$!; fi
