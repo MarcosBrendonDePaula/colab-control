@@ -4,7 +4,8 @@ Servidor Bun em `skill/server/server.ts`, porta padrão **8098**, só em `127.0.
 **Stateless**: tudo vem de `~/.colab-monitor/` e do `colab` CLI; reiniciar não perde nada.
 
 **Segurança:** toda rota `/api/*` (exceto `/api/stream`) exige o header `x-colab-control: 1`
-(bloqueia pedidos cruzados de outros sites). Corpo de POST é JSON.
+(bloqueia pedidos cruzados de outros sites). O servidor só responde a pedidos com `Host` local
+(`127.0.0.1`, `localhost` ou `[::1]`): um proxy na frente dele precisa repassar um desses. Corpo de POST é JSON.
 
 A UI é servida de `skill/web/` (build do React). Sem build, o servidor usa uma página embutida.
 

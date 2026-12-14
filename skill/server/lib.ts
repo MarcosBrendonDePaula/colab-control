@@ -1,0 +1,64 @@
+// Funções do servidor sem estado nem efeito ao importar (testadas em tests/lib.test.ts).
+import { createHash } from 'node:crypto';
+import { createWriteStream, unlinkSync } from 'node:fs';
+
+export type Config = { idleMin: number; rateAlert: number; autoStop: boolean };
+export const DEFAULTS: Config = { idleMin: 20, rateAlert: 10, autoStop: true };
+const num = (v: unknown, min: number, def: number) => { const n = v == null || v === '' || typeof v === 'boolean' ? NaN : Number(v); return Number.isFinite(n) ? Math.max(min, n) : def; };
+/** Config sempre válida: um idleMin inválido viraria 0 e desligaria as máquinas ociosas na hora. */
+export function cleanConfig(raw: any, base: Config = DEFAULTS): Config {
+  const c = raw && typeof raw === 'object' ? raw : {};
+  return { idleMin: num(c.idleMin, 5, base.idleMin), rateAlert: num(c.rateAlert, 0, base.rateAlert), autoStop: typeof c.autoStop === 'boolean' ? c.autoStop : base.autoStop };
+}
+export function parseConfig(text: string | null): Config { try { return cleanConfig(JSON.parse(text ?? '{}')); } catch { return { ...DEFAULTS }; } }
+
+/** Nomes viram caminho em disco e argumento de comando. */
+export const validSession = (n: string) => /^\w[\w.-]{0,79}$/.test(n) && !n.includes('..');
+export const validGroup = (n: string) => /^[a-z0-9][a-z0-9-]{0,20}$/.test(n);
+
+/** Só aceita pedidos endereçados a este computador: com DNS rebinding, um site malicioso chega aqui com o Host dele. */
+export function localHost(host: string | null) {
+  return /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(host ?? '');
+}
+
+/** Tamanho do trecho que termina num caractere UTF-8 inteiro (o resto vem na próxima leitura). */
+export function utf8End(b: Uint8Array) {
+  for (let i = 1; i <= Math.min(3, b.length); i++) {
+    const c = b[b.length - i];
+    if ((c & 0xc0) === 0x80) continue;                                   // continuação: segue procurando o início
+    const need = c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : c >= 0xc0 ? 2 : 1;
+    return need > i ? b.length - i : b.length;
+  }
+  return b.length;
+}
+
+/** O nome da máquina não conta: "job-503" ou "error-test" não são erros. */
+export const looksFailed = (out: string, target: string) => /error|refused|rejected|failed|503/i.test(target ? out.split(target).join('') : out);
+
+/** Baixa um arquivo. Sem dados por `idleMs` = desiste (senão uma conexão parada prende a atualização para sempre). Confere o sha256, se houver. */
+export async function download(url: string, to: string, o: { sha256?: string; idleMs?: number } = {}) {
+  const idleMs = o.idleMs ?? 60_000, ac = new AbortController();
+  const stalled = new Error(`download parado há ${Math.round(idleMs / 1000)} s: ${url}`);
+  let timer: Timer | undefined, reject!: (e: Error) => void;
+  const stall = new Promise<never>((_, r) => { reject = r; }); stall.catch(() => {});
+  const beat = () => { clearTimeout(timer); timer = setTimeout(() => { reject(stalled); ac.abort(); }, idleMs); };
+  const file = createWriteStream(to), opened = new Promise<void>((ok, no) => { file.once('open', () => ok()); file.once('error', no); });
+  try {
+    await opened; beat();
+    const r = await Promise.race([fetch(url, { headers: { 'user-agent': 'colab-control' }, signal: ac.signal }), stall]);
+    if (!r.ok || !r.body) throw new Error(`download falhou (${r.status}): ${url}`);
+    const hash = createHash('sha256'), reader = r.body.getReader();
+    for (;;) {
+      const { done, value } = await Promise.race([reader.read(), stall]); if (done) break;
+      beat(); hash.update(value);
+      if (!file.write(value)) await new Promise<void>((ok, no) => { file.once('drain', () => ok()); file.once('error', no); });
+    }
+    await new Promise<void>((ok, no) => { file.once('error', no); file.end(() => ok()); });
+    const got = hash.digest('hex');
+    if (o.sha256 && got !== o.sha256.toLowerCase()) throw new Error(`arquivo baixado não confere com o publicado (sha256): ${url}`);
+  } catch (e) {
+    ac.abort(); await new Promise<void>((ok) => { if (file.closed) return ok(); file.once('close', () => ok()); file.destroy(); });
+    try { unlinkSync(to); } catch {}
+    throw e;
+  } finally { clearTimeout(timer); }
+}

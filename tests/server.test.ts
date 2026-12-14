@@ -1,5 +1,4 @@
 // API do painel: sobe o servidor de verdade com HOME e `colab` falsos. Uso: bun test tests
-// test.failing = bug conhecido, ainda não corrigido. Ao corrigir, o teste passa a acusar: troque por test().
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from 'bun:test';
 import { appendFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,21 +24,25 @@ test('API recusa pedidos sem o header (outros sites)', async () => {
   expect((await post('stop', { name: 'm1' }, {})).status).toBe(403);
   expect(s.aliveNow()).toContain('m1');
 });
+test('pedido com Host de outro site é recusado (DNS rebinding)', async () => {
+  const r = await fetch(`${URL_}/api/state`, { headers: { 'x-colab-control': '1', host: 'malicioso.example' } });
+  expect(r.status).toBe(403);
+});
 test('arquivos fora da interface não são servidos', async () => {
   for (const p of ['/..%2f..%2fSKILL.md', '/%2e%2e/SKILL.md', '/..%5cSKILL.md']) expect(await (await fetch(URL_ + p)).text()).not.toContain('name: colab');
 });
 test('config: limites mínimos', async () => {
   expect(await (await post('config', { idleMin: 1, rateAlert: -5 })).json()).toEqual({ idleMin: 5, rateAlert: 0, autoStop: true });
 });
-test.failing('config: valor não numérico não zera o tempo de ociosidade (desligaria tudo na hora)', async () => {
+test('config: valor não numérico não zera o tempo de ociosidade (desligaria tudo na hora)', async () => {
   await post('config', { idleMin: 'abc' });
   expect((await state()).config.idleMin).toBeGreaterThanOrEqual(5);
 });
-test.failing('config.json corrompido não derruba o painel', async () => {
+test('config.json corrompido não derruba o painel', async () => {
   s.write('.colab-monitor/config.json', '{"idleMin": 2');
   expect((await state()).config.idleMin).toBe(20);
 });
-test.failing('exec: nome de sessão com ../ é recusado', async () => {
+test('exec: nome de sessão com ../ é recusado', async () => {
   expect((await post('exec', { session: '../../fora', cmd: 'true' })).status).toBe(400);
 });
 test('group/down: nome com ../ é recusado', async () => {
@@ -48,7 +51,13 @@ test('group/down: nome com ../ é recusado', async () => {
   if (r.ok) await Bun.sleep(4000);   // deu tempo de agir
   expect(s.has('.colab-monitor/keep/importante')).toBe(true); expect(r.status).toBeGreaterThanOrEqual(400);
 });
-test.failing('stream: acento dividido entre duas leituras chega inteiro', async () => {
+test('pasta atual do terminal vem do último comando de cada máquina', async () => {
+  const run = (id: string, dir: string, rc?: string) => { const d = `.colab-monitor/runs/2026010${id}-m1-cwd`; s.write(`${d}/session`, 'm1'); s.write(`${d}/out.log`, 'x'.repeat(20_000) + `\n__CWD__=${dir}\n`); if (rc) s.write(`${d}/rc`, rc); };
+  run('2-000000', '/content/a', '0'); expect((await state()).cwd.m1).toBe('/content/a');
+  run('3-000000', '/content/b'); expect((await state()).cwd.m1).toBe('/content/b');
+  run('3-000000', '/content/c', '0'); expect((await state()).cwd.m1).toBe('/content/c');
+});
+test('stream: acento dividido entre duas leituras chega inteiro', async () => {
   const d = '.colab-monitor/runs/20260101-000000-m1-utf8', e = Buffer.from('ação\n');
   s.write(`${d}/session`, 'm1'); s.write(`${d}/out.log`, ''); s.write(`${d}/start`, String(Math.floor(Date.now() / 1000)));
   const res = fetch(`${URL_}/api/stream?id=20260101-000000-m1-utf8`).then((r) => r.text());
@@ -58,7 +67,7 @@ test.failing('stream: acento dividido entre duas leituras chega inteiro', async 
   const text = [...(await res).matchAll(/event: out\ndata: (.*)/g)].map((m) => JSON.parse(m[1]).text).join('');
   expect(text).toBe('ação\n');
 });
-test.failing('falha ao listar sessões não faz as máquinas sumirem do painel', async () => {
+test('falha ao listar sessões não faz as máquinas sumirem do painel', async () => {
   s.write('fake/sessions-fail', '');
   try {
     const n = s.calls().filter((c) => c === 'sessions').length;
@@ -66,7 +75,7 @@ test.failing('falha ao listar sessões não faz as máquinas sumirem do painel',
     await Bun.sleep(2000); expect((await state()).machines.length).toBe(2);
   } finally { rmSync(s.path('fake/sessions-fail')); }
 });
-test.failing('desligar máquina com "503" no nome não aparece como falha', async () => {
+test('desligar máquina com "503" no nome não aparece como falha', async () => {
   await until(async () => (await state()).machines.length === 2, 20_000);
   expect((await post('stop', { name: 'job-503' })).status).toBe(200);
   const op = await until(async () => (await state()).ops.find((o: any) => o.target === 'job-503' && o.status !== 'running'));

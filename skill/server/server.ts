@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync, existsSync, statSync, openSync, readSync, closeSync, mkdirSync, appendFileSync, writeFileSync, unlinkSync, renameSync, cpSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
+import { type Config, cleanConfig, download, localHost, looksFailed, parseConfig, utf8End, validGroup, validSession } from './lib.ts';
 // no Windows, todo processo filho sem janela (o colab.exe e o bash são apps de console)
 const spawnH = (cmd: string[], opts: any = {}) => Bun.spawn(cmd, { windowsHide: true, ...opts });
 const spawnSyncH = (cmd: string[], opts: any = {}) => Bun.spawnSync(cmd, { windowsHide: true, ...opts });
@@ -18,8 +19,7 @@ const HERE = dirname(Bun.fileURLToPath(import.meta.url));
 const ROOT = join(homedir(), '.colab-monitor'), RUNS = join(ROOT, 'runs'), OPS = join(ROOT, 'ops'), EVENTS = join(ROOT, 'events.log');
 const USAGE = join(ROOT, 'usage.log'), ACTIVE = join(ROOT, 'active'), KEEP = join(ROOT, 'keep'), SEEN = join(ROOT, 'seen'), CONFIG = join(ROOT, 'config.json');
 for (const d of [RUNS, OPS, KEEP, SEEN, ACTIVE]) mkdirSync(d, { recursive: true });
-type Config = { idleMin: number; rateAlert: number; autoStop: boolean };
-const config = (): Config => ({ idleMin: 20, rateAlert: 10, autoStop: true, ...(JSON.parse(rd(CONFIG) ?? '{}')) });
+const config = (): Config => parseConfig(rd(CONFIG));
 const WIN = process.platform === 'win32';
 // Compilado (bun build --compile) o arquivo vive num FS virtual: scripts vêm da skill instalada, a UI vem embutida no binário.
 const COMPILED = HERE.includes('$bunfs') || HERE.includes('~BUN');
@@ -62,7 +62,8 @@ function chunk(f: string, from: number, max = 400_000) {
     if (start > size) start = 0;
     const cut = size - start > max; if (cut) start = size - max;
     const buf = Buffer.alloc(size - start); const fd = openSync(f, 'r'); readSync(fd, buf, 0, buf.length, start); closeSync(fd);
-    return { text: buf.toString('utf8'), next: size, cut };
+    const end = utf8End(buf);   // acento pela metade no fim: fica para a próxima leitura
+    return { text: buf.toString('utf8', 0, end), next: start + end, cut };
   } catch { return { text: '', next: from, cut: false }; }
 }
 
@@ -79,7 +80,8 @@ async function refreshInfo(force = false) {
   infoBusy = true;
   try {
     const [s, u] = await Promise.all([colab(['sessions']), colab(['usage'])]);
-    machines = [...s.out.matchAll(/^\[(\S+)\].*?Hardware:\s*([^|\n]+?)\s*\|\s*Shape:\s*([^|\n]+?)\s*(?:\|\s*Variant:\s*(\S+))?\s*$/gm)]
+    // falha ao listar (rede, login): mantém a última lista conhecida em vez de mostrar que não há máquinas
+    if (s.code === 0) machines = [...s.out.matchAll(/^\[(\S+)\].*?Hardware:\s*([^|\n]+?)\s*\|\s*Shape:\s*([^|\n]+?)\s*(?:\|\s*Variant:\s*(\S+))?\s*$/gm)]
       .map((m) => ({ name: m[1], hardware: m[2], shape: m[3], variant: m[4] ?? '' }));
     balance = u.out.match(/balance:\s*([\d.,]+)/i)?.[1] ?? balance;
     rate = u.out.match(/rate:\s*([\d.,]+)/i)?.[1] ?? rate;
@@ -131,28 +133,24 @@ const EXT = WIN ? '.exe' : '';
 type Upd = { current: string; latest: string | null; available: boolean; checkedAt: number; canSelfUpdate: boolean; notes?: string; url?: string;
   status: 'idle' | 'downloading' | 'restarting' | 'error'; error?: string };
 const upd: Upd = { current: VERSION, latest: null, available: false, checkedAt: 0, canSelfUpdate: false, status: 'idle' };
-let assets: Record<string, string> = {}, tag = '';
+let assets: Record<string, string> = {}, digests: Record<string, string> = {}, tag = '';
 const newer = (a: string, b: string) => { const x = a.replace(/^v/, '').split('.').map(Number), y = b.replace(/^v/, '').split('.').map(Number);
   for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 async function checkUpdate(force = false) {
   if (!force && Date.now() - upd.checkedAt < 6 * 3600_000) return;
   upd.checkedAt = Date.now();
   try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { 'user-agent': 'colab-control', accept: 'application/vnd.github+json' } });
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { 'user-agent': 'colab-control', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(30_000) });
     if (!r.ok) return;
     const j: any = await r.json(); tag = j.tag_name;
     assets = Object.fromEntries((j.assets ?? []).map((a: any) => [a.name, a.browser_download_url]));
+    digests = Object.fromEntries((j.assets ?? []).filter((a: any) => /^sha256:[0-9a-f]{64}$/i.test(a.digest ?? '')).map((a: any) => [a.name, a.digest.slice(7)]));
     upd.latest = String(tag).replace(/^v/, ''); upd.available = newer(upd.latest, VERSION); upd.url = j.html_url;
     // primeira linha útil das notas, sem markdown (o "Full Changelog" automático do GitHub não serve de resumo)
     upd.notes = String(j.body ?? '').split('\n').map((l: string) => l.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#>]+/g, '').trim())
       .find((l: string) => l && !/^full changelog/i.test(l))?.slice(0, 200);
     upd.canSelfUpdate = COMPILED && !!assets[`colab-control-server-${PLAT}${EXT}`];
   } catch { /* sem rede: tenta de novo depois */ }
-}
-async function download(url: string, to: string) {
-  const r = await fetch(url, { headers: { 'user-agent': 'colab-control' } });
-  if (!r.ok) throw new Error(`download falhou (${r.status}): ${url}`);
-  await Bun.write(to, r); if (!WIN) spawnSyncH(['chmod', '+x', to]);
 }
 function swap(target: string, fresh: string) {
   const old = target + '.old'; try { unlinkSync(old); } catch {}
@@ -169,7 +167,7 @@ async function selfUpdate() {
     if (dirname(process.execPath) !== BIN_DIR) plan.push([srvAsset, process.execPath]);   // sidecar ao lado do app de desktop
     const appExe = join(BIN_DIR, `colab-control${EXT}`);
     if (existsSync(appExe) && assets[appAsset]) plan.push([appAsset, appExe]);
-    for (const [asset, target] of plan) await download(assets[asset], target + '.new');
+    for (const [asset, target] of plan) { await download(assets[asset], target + '.new', { sha256: digests[asset] }); if (!WIN) spawnSyncH(['chmod', '+x', target + '.new']); }
     // skill (scripts, SKILL.md, server) a partir do código-fonte da tag
     const tmp = join(ROOT, 'update-tmp'); rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true });
     await download(`https://github.com/${REPO}/archive/refs/tags/${tag}.tar.gz`, join(tmp, 'src.tgz'));
@@ -197,7 +195,9 @@ async function selfUpdate() {
   }
 }
 setTimeout(() => { checkUpdate().catch(() => {}); }, 5000); setInterval(() => { checkUpdate().catch(() => {}); }, 3600_000);
-for (const f of [join(BIN_DIR, `colab-control-server${EXT}.old`), join(BIN_DIR, `colab-control${EXT}.old`), process.execPath + '.old']) { try { unlinkSync(f); } catch {} }
+for (const f of [join(BIN_DIR, `colab-control-server${EXT}.old`), join(BIN_DIR, `colab-control${EXT}.old`), process.execPath + '.old',
+  // sobras de uma atualização interrompida
+  join(BIN_DIR, `colab-control-server${EXT}.new`), join(BIN_DIR, `colab-control${EXT}.new`), process.execPath + '.new']) { try { unlinkSync(f); } catch {} }
 
 // ---------- ociosidade: `colab status` diz IDLE/BUSY e a última execução (vale até para comandos fora da skill) ----------
 type Idle = { state: string; last: number | null; idleSecs: number; keep: boolean; stopIn: number | null };
@@ -252,7 +252,7 @@ async function startOp(kind: Op['kind'], target: string, args: string[], detail:
     const r = cmd ? await (async () => { const p = spawnH(cmd, { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env: ENV });
       const out = (await new Response(p.stdout).text()) + (await new Response(p.stderr).text()); return { out: out.replace(ANSI, ''), code: await p.exited }; })() : await colab(args);
     op.out = r.out.trim().split('\n').slice(-6).join('\n');
-    op.status = r.code === 0 && !/error|refused|rejected|failed|503/i.test(r.out) ? 'ok' : 'fail';
+    op.status = r.code === 0 && !looksFailed(r.out, target) ? 'ok' : 'fail';
     saveOp(op); event(`${kind} ${target} -> ${op.status}`);
     await refreshInfo(true);
   })();
@@ -262,11 +262,19 @@ async function startOp(kind: Op['kind'], target: string, args: string[], detail:
 // ---------- comandos (terminal + histórico) ----------
 const finished = (id: string) => rd(join(RUNS, id, 'rc')) != null;
 // pasta atual do terminal = __CWD__ do último comando de terminal daquela máquina (lido do disco)
+// O painel pede isto a cada 2,5 s: comando encerrado não muda mais, então cada um é lido uma vez só (e apenas o fim da saída).
+const cwdSeen = new Map<string, [string, string] | null>();
 function cwdMap() {
-  const m: Record<string, string> = {};
-  for (const id of readdirSync(RUNS).sort()) {
-    const c = (rd(join(RUNS, id, 'out.log')) ?? '').match(/__CWD__=(.+)\s*$/m);
-    if (c) m[rd(join(RUNS, id, 'session')) ?? '?'] = c[1].trim();
+  const m: Record<string, string> = {}, ids = readdirSync(RUNS).sort(), known = new Set(ids);
+  for (const id of cwdSeen.keys()) if (!known.has(id)) cwdSeen.delete(id);
+  for (const id of ids) {
+    let v = cwdSeen.get(id);
+    if (v === undefined) {
+      const done = finished(id), c = chunk(join(RUNS, id, 'out.log'), 0, 8000).text.match(/__CWD__=(.+)\s*$/m);
+      v = c ? [rd(join(RUNS, id, 'session')) ?? '?', c[1].trim()] : null;
+      if (done) cwdSeen.set(id, v);
+    }
+    if (v) m[v[0]] = v[1];
   }
   return m;
 }
@@ -332,6 +340,7 @@ const serve = (opts: any) => { for (let i = 0; ; i++) { try { return Bun.serve(o
 serve({
   port, hostname: '127.0.0.1', idleTimeout: 0,
   async fetch(req) {
+    if (!localHost(req.headers.get('host'))) return json({ error: 'endereço não permitido: use http://127.0.0.1' }, 403);
     const u = new URL(req.url);
     if (u.pathname === '/ping') return new Response('ok');
     if (!u.pathname.startsWith('/api/')) { // interface: web/ (build do React) se existir; senão a página embutida
@@ -368,7 +377,7 @@ serve({
     const name = String(b.name ?? b.session ?? '').trim();
     if (u.pathname === '/api/group/create') {
       const specs = (Array.isArray(b.specs) ? b.specs : String(b.specs ?? '').split(/\s+/)).map(String).filter((x: string) => /^(l4|t4|a100|h100|g4|highmem|cpu)(\*\d)?$/i.test(x));
-      if (!/^[a-z0-9][a-z0-9-]{0,20}$/.test(name)) return json({ error: 'nome do grupo: minúsculas, números e -' }, 400);
+      if (!validGroup(name)) return json({ error: 'nome do grupo: minúsculas, números e -' }, 400);
       if (!specs.length) return json({ error: 'informe as máquinas (ex.: L4 highmem*2)' }, 400);
       const id = `${Date.now()}-group-create-${name}`;
       spawnH([BASH, join(SCRIPTS, 'colab-group.sh'), 'create', name, ...specs, '--owner', String(b.owner || 'painel'), '--purpose', String(b.purpose ?? '')],
@@ -376,7 +385,7 @@ serve({
       return json({ id, kind: 'group-create', target: name, detail: specs.join(' '), status: 'running', stage: 'Preparando', progress: 0.02, out: '', at: Date.now() });
     }
     if (u.pathname === '/api/group/down') {
-      if (!existsSync(join(GROUPS, name))) return json({ error: 'grupo não encontrado' }, 404);
+      if (!validGroup(name) || !existsSync(join(GROUPS, name))) return json({ error: 'grupo não encontrado' }, 404);
       return json(await startOp('group-down', name, [], '', [BASH, join(SCRIPTS, 'colab-group.sh'), 'down', name]));
     }
     if (u.pathname === '/api/update/check') { await checkUpdate(true); return json(upd); }
@@ -391,7 +400,7 @@ serve({
       idleAt = 0; event(`keep ${name} ${b.on ? 'on' : 'off'}`); return json({ ok: true });
     }
     if (u.pathname === '/api/config') {
-      const c = config(), n: Config = { idleMin: Math.max(5, Number(b.idleMin ?? c.idleMin)), rateAlert: Math.max(0, Number(b.rateAlert ?? c.rateAlert)), autoStop: b.autoStop ?? c.autoStop };
+      const n = cleanConfig(b, config());
       writeFileSync(CONFIG, JSON.stringify(n)); idleAt = 0; event(`config ${JSON.stringify(n)}`); return json(n);
     }
     if (u.pathname === '/api/new') {
@@ -412,6 +421,7 @@ serve({
     if (u.pathname === '/api/exec') {
       const cmd = String(b.cmd ?? '');
       if (!name || !cmd.trim()) return json({ error: 'sessão e comando são obrigatórios' }, 400);
+      if (!validSession(name)) return json({ error: 'nome de sessão inválido' }, 400);
       return json({ id: execCmd(name, cmd, String(b.label ?? ''), !!b.term) });
     }
     if (u.pathname === '/api/kill') {

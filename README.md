@@ -328,7 +328,7 @@ cd desktop && bun install && bun run dev      # app de desktop
 bun test tests                                # testes (na raiz do repositório)
 ```
 
-Os testes usam um `colab` falso e uma pasta temporária: não ligam máquinas nem gastam *compute units*. Os marcados com `test.failing` são bugs conhecidos, ainda não corrigidos; ao corrigir um deles, troque por `test`.
+Os testes usam um `colab` falso e uma pasta temporária: não ligam máquinas nem gastam *compute units*.
 
 Para publicar uma versão, crie uma tag `vX.Y.Z`: o GitHub Actions compila o servidor e o app para Windows, Linux e macOS.
 
