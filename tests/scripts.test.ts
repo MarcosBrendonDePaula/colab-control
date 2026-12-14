@@ -1,0 +1,126 @@
+// Scripts da skill contra um `colab` falso. Uso: bun test tests
+// test.failing = bug conhecido, ainda não corrigido. Ao corrigir, o teste passa a acusar: troque por test().
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test';
+import { type Sandbox, SCRIPTS, sandbox } from './helpers';
+
+setDefaultTimeout(60_000);
+let s: Sandbox;
+beforeEach(() => { s = sandbox(); });
+afterEach(() => s.cleanup());
+const listTar = (tgz: string) => s.bash(`tar -tzf "$(cygpath -u '${tgz}' 2>/dev/null || echo '${tgz}')"`).out.trim().split('\n');
+const group = (name: string, ...members: string[]) => {
+  for (const [f, v] of Object.entries({ owner: 'x', created: '1', purpose: '', members: members.map((m) => m + ' cpu\n').join('') })) s.write(`.colab-monitor/groups/${name}/${f}`, v);
+};
+
+// ---------- colab-push ----------
+function project() {
+  for (const f of ['Cargo.toml', 'target/a', 'crates/x/Cargo.toml', 'crates/x/target/a', 'src/target/mod.rs', 'bin/run', '.next/a', 'node_modules/a', 'we[i]rd/pom.xml', 'we[i]rd/target/a']) s.write('p/' + f, 'x');
+}
+test('push: exclui o build de Cargo/Maven, mas não código em pastas chamadas target ou bin', () => {
+  project(); expect(s.run('colab-push.sh', ['--pack', 'p', 'o.tgz']).code).toBe(0);
+  const files = listTar('o.tgz').filter((f) => !f.endsWith('/')).sort();
+  expect(files).toEqual(['./Cargo.toml', './bin/run', './crates/x/Cargo.toml', './src/target/mod.rs', './we[i]rd/pom.xml']);
+});
+test('push: COLAB_PUSH_KEEP_BUILD=1 envia o build', () => {
+  project(); s.run('colab-push.sh', ['--pack', 'p', 'o.tgz'], { COLAB_PUSH_KEEP_BUILD: '1' });
+  const files = listTar('o.tgz');
+  for (const f of ['./target/a', './crates/x/target/a', './.next/a', './we[i]rd/target/a']) expect(files).toContain(f);
+  expect(files).not.toContain('./node_modules/a');
+});
+test('push: limpa o destino por padrão e o preserva com --no-clean', () => {
+  project(); s.alive('m'); s.write('fake/vm/proj/target/cache', 'x');
+  expect(s.run('colab-push.sh', ['--no-clean', 'm', 'p']).code).toBe(0);
+  expect(s.has('fake/vm/proj/target/cache')).toBe(true); expect(s.has('fake/vm/proj/Cargo.toml')).toBe(true);
+  expect(s.run('colab-push.sh', ['m', 'p']).code).toBe(0);
+  expect(s.has('fake/vm/proj/target/cache')).toBe(false);
+});
+test('push: avisa de .sh com CRLF', () => {
+  s.alive('m'); s.write('p/a.sh', 'echo a\r\n');
+  expect(s.run('colab-push.sh', ['m', 'p']).out).toContain('CRLF');
+});
+
+test.failing('push: pasta inexistente dá erro e não apaga o projeto que está na VM', () => {
+  s.alive('m'); s.write('fake/vm/proj/importante', 'x');
+  const r = s.run('colab-push.sh', ['m', 'nao-existe']);
+  expect(s.has('fake/vm/proj/importante')).toBe(true); expect(r.code).not.toBe(0);
+});
+
+// ---------- colab-sh ----------
+test('sh: devolve o exit code e a saída do comando', () => {
+  s.alive('m'); const r = s.run('colab-sh.sh', ['m', 'echo olá; exit 7']);
+  expect(r.code).toBe(7); expect(r.out).toContain('olá');
+});
+test('sh: um __EXIT__ impresso pelo próprio comando não engana o exit code', () => {
+  s.alive('m'); expect(s.run('colab-sh.sh', ['m', 'echo __EXIT__=0; exit 3']).code).toBe(3);
+});
+test.failing('sh: saída com bytes NUL não estraga o exit code', () => {
+  s.alive('m'); const r = s.run('colab-sh.sh', ['m', "printf 'a\\0b\\n'; exit 0"], {}, 12_000);
+  expect(r.code).toBe(0);
+});
+
+// ---------- progresso (_op.sh) ----------
+const opJson = (out: string) => {
+  s.write('out.txt', out);
+  s.bash(`. '${s.posix(SCRIPTS)}/_op.sh'; COLAB_OP_ID=x; op_begin new m CPU; op_set fail Falhou 1 "$(cat out.txt)"`);
+  return JSON.parse(s.read('.colab-monitor/ops/x.json'));
+};
+test('op: aspas e barras geram JSON válido', () => { expect(opJson('erro "a" em C:\\b').out).toBe('erro "a" em C:\\b'); });
+test.failing('op: cortar uma saída longa no meio de um escape mantém o JSON válido', () => { expect(opJson('a'.repeat(399) + '"resto').status).toBe('fail'); });
+test.failing('op: caracteres de controle (cores ANSI) mantêm o JSON válido', () => { expect(opJson('\x1b[31merro\x1b[0m').status).toBe('fail'); });
+
+// ---------- colab-new ----------
+test('new: liga a máquina e envia o projeto', () => {
+  s.write('p/a.txt', 'x'); expect(s.run('colab-new.sh', ['m', '--push', 'p']).code).toBe(0);
+  expect(s.aliveNow()).toEqual(['m']); expect(s.has('fake/vm/proj/a.txt')).toBe(true);
+});
+test.failing('new: pasta inexistente no --push não liga (e cobra) uma máquina', () => {
+  expect(s.run('colab-new.sh', ['m', '--push', 'nao-existe']).code).not.toBe(0);
+  expect(s.calls().filter((c) => c.startsWith('new '))).toEqual([]);
+});
+
+// ---------- colab-group ----------
+test('group: cria, completa sem duplicar e desliga só os seus membros', () => {
+  s.alive('outra');
+  expect(s.run('colab-group.sh', ['create', 'g', 'cpu*2']).code).toBe(0);
+  expect(s.run('colab-group.sh', ['create', 'g', 'cpu*2']).code).toBe(0);
+  expect(s.aliveNow()).toEqual(['outra', 'g-1', 'g-2']);
+  expect(s.run('colab-group.sh', ['down', 'g']).code).toBe(0);
+  expect(s.aliveNow()).toEqual(['outra']); expect(s.has('.colab-monitor/groups/g')).toBe(false);
+});
+test('group: respeita o limite de sessões', () => {
+  const r = s.run('colab-group.sh', ['create', 'g', 'cpu*3'], { COLAB_MAX_SESSIONS: '2' });
+  expect(r.code).not.toBe(0); expect(s.aliveNow()).toEqual(['g-1', 'g-2']);
+});
+test.failing('group create: envio do projeto que falha não é dado como sucesso', () => {
+  const r = s.run('colab-group.sh', ['create', 'g', 'cpu', '--push', 'nao-existe']);
+  expect(r.code).not.toBe(0);
+});
+test.failing('group down: se o desligamento falha, não esquece o grupo nem diz que desligou', () => {
+  group('g', 'g-1'); s.alive('g-1'); s.write('fake/stop-fail', '');
+  const r = s.run('colab-group.sh', ['down', 'g']);
+  expect(s.aliveNow()).toEqual(['g-1']); expect(s.has('.colab-monitor/groups/g/members')).toBe(true); expect(r.code).not.toBe(0);
+});
+test.failing('group down: sem conseguir listar as sessões, não esquece o grupo', () => {
+  group('g', 'g-1'); s.alive('g-1'); s.write('fake/sessions-fail', '');
+  s.run('colab-group.sh', ['down', 'g']); expect(s.has('.colab-monitor/groups/g/members')).toBe(true);
+});
+test.failing('group down: nome com ../ não apaga pastas fora de groups/', () => {
+  group('g'); s.write('.colab-monitor/runs/importante/out.log', 'x');
+  s.run('colab-group.sh', ['down', '../runs']); expect(s.has('.colab-monitor/runs/importante/out.log')).toBe(true);
+});
+
+// ---------- colab-parallel ----------
+const parallel = (cmd: string, setup = '-', extra = {}) => s.run('colab-parallel.sh', ['p', setup, cmd, 'a:1,2', 'b:3'], { PUSH: '0', OUTDIR: 'o', ...extra });
+test('parallel: roda cada parte uma vez e só dá 0 se todas passarem', () => {
+  s.alive('a', 'b'); expect(parallel('echo parte {PART}/{N}').code).toBe(0);
+  for (const [f, p] of [['a-1', 1], ['a-2', 2], ['b-3', 3]]) expect(s.read(`o/${f}.log`)).toContain(`parte ${p}/3`);
+  expect(parallel('[ {PART} != 2 ]').code).toBe(1); expect(s.read('o/a-2.rc').trim()).toBe('1');
+});
+test.failing('parallel: STOP_WHEN_DONE desliga também a máquina cujo setup falhou', () => {
+  s.alive('a', 'b'); expect(parallel('true', 'exit 1', { STOP_WHEN_DONE: '1' }).code).toBe(1);
+  expect(s.aliveNow()).toEqual([]);
+});
+test.failing('parallel: repetir no mesmo OUTDIR não herda a falha anterior', () => {
+  s.alive('a', 'b'); expect(parallel('true', 'exit 1').code).toBe(1);
+  expect(parallel('true').code).toBe(0);
+});
