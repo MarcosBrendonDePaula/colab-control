@@ -4,13 +4,22 @@ import { createWriteStream, unlinkSync } from 'node:fs';
 
 export type Config = { idleMin: number; rateAlert: number; autoStop: boolean };
 export const DEFAULTS: Config = { idleMin: 20, rateAlert: 10, autoStop: true };
-const num = (v: unknown, min: number, def: number) => { const n = v == null || v === '' || typeof v === 'boolean' ? NaN : Number(v); return Number.isFinite(n) ? Math.max(min, n) : def; };
+const num = (v: unknown, min: number, def: number) => { const n = typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : NaN; return Number.isFinite(n) ? Math.max(min, n) : def; };
 /** Config sempre válida: um idleMin inválido viraria 0 e desligaria as máquinas ociosas na hora. */
 export function cleanConfig(raw: any, base: Config = DEFAULTS): Config {
   const c = raw && typeof raw === 'object' ? raw : {};
   return { idleMin: num(c.idleMin, 5, base.idleMin), rateAlert: num(c.rateAlert, 0, base.rateAlert), autoStop: typeof c.autoStop === 'boolean' ? c.autoStop : base.autoStop };
 }
-export function parseConfig(text: string | null): Config { try { return cleanConfig(JSON.parse(text ?? '{}')); } catch { return { ...DEFAULTS }; } }
+export function parseConfig(text: string | null): Config {
+  if (text === null) return { ...DEFAULTS }; // primeira execução, sem arquivo
+  const safe = { ...DEFAULTS, autoStop: false };
+  try {
+    const raw = JSON.parse(text);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return safe;
+    // Um campo de desligamento inválido não pode reativar o desligamento.
+    return cleanConfig(raw, 'autoStop' in raw && typeof raw.autoStop !== 'boolean' ? safe : DEFAULTS);
+  } catch { return safe; }
+}
 
 /** Nomes viram caminho em disco e argumento de comando. */
 export const validSession = (n: string) => /^\w[\w.-]{0,79}$/.test(n) && !n.includes('..');

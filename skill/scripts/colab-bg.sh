@@ -28,7 +28,8 @@ off=0; fails=0; gone=0
 while :; do
   : > "$RUN/beat"   # sinal de vida para o vigia do painel (a VM fica IDLE e pode não haver saída nova)
   # INNER: se a conexão cair, a consulta falha logo e este laço tenta de novo (renovando o sinal de vida)
-  out=$(COLAB_SH_INNER=1 q "$(colab_alive_q "$ID.sh")sz=\$(stat -c%s $RD/$ID.log 2>/dev/null || echo 0); echo __SZ__=\$sz; tail -c +$((off + 1)) $RD/$ID.log 2>/dev/null | head -c \$((sz - $off)); echo; echo __RC__=\$(cat $RD/$ID.rc 2>/dev/null); echo __AL__=\$al")
+  # Lê o rc ANTES do tamanho: se existe, o escritor já terminou de gravar o log.
+  out=$(COLAB_SH_INNER=1 q "$(colab_alive_q "$ID.sh")rc=\$(cat $RD/$ID.rc 2>/dev/null); sz=\$(stat -c%s $RD/$ID.log 2>/dev/null || echo 0); echo __SZ__=\$sz; tail -c +$((off + 1)) $RD/$ID.log 2>/dev/null | head -c \$((sz - $off)); echo; echo __RC__=\$rc; echo __AL__=\$al")
   # __AL__ é a última linha: sem ela a resposta foi cortada por uma queda (aceitá-la perderia um trecho da saída)
   if ! grep -q '^__AL__=' <<< "$out"; then
     fails=$((fails + 1)); echo "[colab-bg] consulta falhou ($fails/$MAXF), tentando de novo…" >> "$RUN/out.log"

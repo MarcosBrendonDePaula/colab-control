@@ -40,7 +40,7 @@ test('config: valor não numérico não zera o tempo de ociosidade (desligaria t
 });
 test('config.json corrompido não derruba o painel', async () => {
   s.write('.colab-monitor/config.json', '{"idleMin": 2');
-  expect((await state()).config.idleMin).toBe(20);
+  expect((await state()).config).toEqual({ idleMin: 20, rateAlert: 10, autoStop: false });
 });
 test('exec: nome de sessão com ../ é recusado', async () => {
   expect((await post('exec', { session: '../../fora', cmd: 'true' })).status).toBe(400);

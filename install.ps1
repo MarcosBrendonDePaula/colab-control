@@ -111,6 +111,11 @@ if ($env:COLAB_AUTOSTART -ne '0' -and (Test-Path $srv)) {
   # Unicode (UTF-16): em ASCII, um nome de usuário com acento corromperia o caminho
   Set-Content -Encoding Unicode $vbs ('CreateObject("WScript.Shell").Run """{0}"" {1}", 0, False' -f $target, $arg)
   Invoke-Native { cscript //nologo $vbs } | Out-Host
+  if ($LASTEXITCODE -ne 0) {
+    Warn "Não consegui validar o início automático (código $LASTEXITCODE)."
+    Remove-Item -LiteralPath $vbs -Force -ErrorAction SilentlyContinue
+    exit 1
+  }
   Ok 'Colab Control inicia com o Windows (desativar: apague "Colab Control.vbs" da pasta Inicializar)'
 }
 

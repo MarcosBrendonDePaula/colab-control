@@ -6,9 +6,10 @@ import { join } from 'node:path';
 import { cleanConfig, DEFAULTS, download, localHost, looksFailed, parseConfig, utf8End, validGroup, validSession } from '../skill/server/lib';
 
 test('config inválida cai no valor anterior', () => {
-  for (const v of ['abc', null, '', NaN, {}, true]) expect(cleanConfig({ idleMin: v }).idleMin).toBe(20);
+  for (const v of ['abc', null, '', '   ', NaN, {}, [], true]) expect(cleanConfig({ idleMin: v }).idleMin).toBe(20);
   expect(cleanConfig({ idleMin: '30', autoStop: false })).toEqual({ idleMin: 30, rateAlert: 10, autoStop: false });
-  for (const t of [null, '', '{', 'null', '[]', '{"idleMin":null}']) expect(parseConfig(t)).toEqual(DEFAULTS);
+  for (const t of [null, '{"idleMin":null}']) expect(parseConfig(t)).toEqual(DEFAULTS);
+  for (const t of ['', '{', 'null', '[]', '{"autoStop":"false"}']) expect(parseConfig(t)).toEqual({ ...DEFAULTS, autoStop: false });
 });
 test('nomes que viram caminho', () => {
   for (const n of ['..', '../x', 'a/b', 'a\\b', '', '-x', 'a..b']) { expect(validSession(n)).toBe(false); expect(validGroup(n)).toBe(false); }

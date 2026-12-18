@@ -6,7 +6,7 @@
 #        --push: empacota enquanto as máquinas ligam e envia a cada uma assim que ela fica pronta
 #        spec: L4 | T4 | A100 | highmem | cpu, com multiplicador opcional: highmem*2   (ex.: L4 highmem*2)
 #        highmem recusado cai para cpu. Respeita o limite da conta (4 sessões simultâneas): cria o que couber e avisa.
-#        Grupo já existe → só cria os membros que faltam (idempotente).
+#        Grupo já existe → só cria os membros que faltam; com --push reenvia por cima nos existentes (preserva cache).
 #   bash colab-group.sh list                      → grupos, dono, membros vivos
 #   bash colab-group.sh status <grupo>            → membros com hardware e se estão vivos
 #   bash colab-group.sh plan <grupo> [partes_por_núcleo=0.5]  → "sessao:1,2 sessao:3" (partes ∝ vCPU), para colab-parallel
@@ -60,15 +60,21 @@ case "$CMD" in
     PKG=""; PACKP=""; PUSHP=()
     if [ -n "$PUSH" ]; then if [ -f "$PUSH" ]; then PKG="$PUSH"; else PKG="$(mktemp -u).tgz"; bash "$SK/colab-push.sh" --pack "$PUSH" "$PKG" >/dev/null & PACKP=$!; fi; fi
     push_to() {
+      local n="$1"; shift
       [ -n "$PACKP" ] && while kill -0 "$PACKP" 2>/dev/null; do sleep 0.5; done
-      if bash "$SK/colab-push.sh" "$1" "$PKG" "$DEST" > "$HOME/.colab-monitor/pkg-push-$1.log" 2>&1; then echo "  ↑ projeto enviado a $1"
-      else echo "  ! envio falhou para $1 (veja ~/.colab-monitor/pkg-push-$1.log)"; return 1; fi
+      if bash "$SK/colab-push.sh" "$@" "$n" "$PKG" "$DEST" > "$HOME/.colab-monitor/pkg-push-$n.log" 2>&1; then echo "  ↑ projeto enviado a $n"
+      else echo "  ! envio falhou para $n (veja ~/.colab-monitor/pkg-push-$n.log)"; return 1; fi
     }
     pushfail=0
     for spec in "${WANT[@]}"; do
       i=$((i + 1)); n="$G-$i"
       op_set running "Máquina $i de $TOTAL: $spec ($n)" "$(awk -v i=$i -v t=$TOTAL 'BEGIN{printf "%.3f",(i-1)/t+0.05/t}')"
-      if alive "$n"; then echo "  = $n já existe"; grep -q "^$n " "$D/members" || echo "$n $spec" >> "$D/members"; continue; fi
+      if alive "$n"; then
+        echo "  = $n já existe"; grep -q "^$n " "$D/members" || echo "$n $spec" >> "$D/members"
+        # --push explícito recupera um envio anterior; preserva o cache das máquinas existentes.
+        [ -n "$PKG" ] && { push_to "$n" --no-clean & PUSHP+=($!); }
+        continue
+      fi
       used=$(sessions | grep -c '^\[' || true)
       if [ "$used" -ge "$MAX_SESSIONS" ]; then echo "  ! $n ($spec): conta no limite de $MAX_SESSIONS sessões"; short=$((short + 1)); continue; fi
       case "$spec" in
@@ -83,7 +89,7 @@ case "$CMD" in
       got=""
     done
     if [ ${#PUSHP[@]} -gt 0 ]; then op_set running "Enviando o projeto às máquinas" 0.97; for j in "${PUSHP[@]}"; do wait "$j" || pushfail=$((pushfail + 1)); done; fi
-    [ -n "$PACKP" ] && rm -f "$PKG"
+    [ -n "$PACKP" ] && { wait "$PACKP" || [ "$pushfail" -gt 0 ] || pushfail=1; rm -f "$PKG"; }
     echo "grupo $G: $(members "$G" | wc -l) membro(s); criados agora: $made; faltaram: $short; envios que falharam: $pushfail"
     if [ "$pushfail" -gt 0 ]; then op_set fail "Envio do projeto falhou em $pushfail máquina(s)" 1 "as máquinas continuam ligadas; veja ~/.colab-monitor/pkg-push-<máquina>.log"
     elif [ "$short" -eq 0 ]; then op_set ok "Pronto: $TOTAL máquina(s)" 1; else op_set fail "$short de $TOTAL não subiram" 1 "veja o limite de sessões e a disponibilidade da GPU"; fi

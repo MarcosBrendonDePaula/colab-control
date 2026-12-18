@@ -37,8 +37,14 @@ test('push: limpa o destino por padrão e o preserva com --no-clean', () => {
   project(); s.alive('m'); s.write('fake/vm/proj/target/cache', 'x');
   expect(s.run('colab-push.sh', ['--no-clean', 'm', 'p']).code).toBe(0);
   expect(s.has('fake/vm/proj/target/cache')).toBe(true); expect(s.has('fake/vm/proj/Cargo.toml')).toBe(true);
+  s.write('fake/vm/proj/deleted-locally.txt', 'preservar');
+  s.write('p/Cargo.toml', 'mudou');
+  expect(s.run('colab-push.sh', ['--no-clean', 'm', 'p']).code).toBe(0);
+  expect(s.read('fake/vm/proj/Cargo.toml')).toBe('mudou');
+  expect(s.has('fake/vm/proj/deleted-locally.txt')).toBe(true);
   expect(s.run('colab-push.sh', ['m', 'p']).code).toBe(0);
   expect(s.has('fake/vm/proj/target/cache')).toBe(false);
+  expect(s.has('fake/vm/proj/deleted-locally.txt')).toBe(false);
 });
 test('push: avisa de .sh com CRLF', () => {
   s.alive('m'); s.write('p/a.sh', 'echo a\r\n');
@@ -49,6 +55,15 @@ test('push: pasta inexistente dá erro e não apaga o projeto que está na VM', 
   s.alive('m'); s.write('fake/vm/proj/importante', 'x');
   const r = s.run('colab-push.sh', ['m', 'nao-existe']);
   expect(s.has('fake/vm/proj/importante')).toBe(true); expect(r.code).not.toBe(0);
+});
+
+test('push: pacote corrompido preserva projeto remoto com e sem --no-clean', () => {
+  s.alive('m'); s.write('fake/vm/proj/importante', 'original'); s.write('broken.tgz', 'não é gzip');
+  for (const flags of [[], ['--no-clean']]) {
+    const r = s.run('colab-push.sh', [...flags, 'm', 'broken.tgz']);
+    expect(r.code).not.toBe(0);
+    expect(s.read('fake/vm/proj/importante')).toBe('original');
+  }
 });
 
 // ---------- colab-sh ----------
@@ -78,6 +93,13 @@ test('bg: queda numa consulta não encerra o acompanhamento', () => {
 test('bg: saída grande chega inteira, com o exit code', () => {
   s.alive('m'); const r = s.run('colab-bg.sh', ['m', 'seq 1 60000; exit 4'], { COLAB_BG_POLL: '1', COLAB_BG_MAX_FAILS: '2' });
   expect(r.code).toBe(4); expect(r.out).toMatch(/(^|\n)1\n2\n/); expect(r.out).toContain('\n59999\n60000\n');
+});
+
+test('bg: bytes escritos junto ao rc final não são perdidos', () => {
+  s.alive('m'); s.write('fake/vm/.colab-bg/testrace.log', 'first\n');
+  s.write('fake/bg-finish-after-stat', '');
+  const r = s.run('colab-bg.sh', ['m', ''], { COLAB_BG_ID: 'testrace', COLAB_BG_POLL: '1' });
+  expect(r.code).toBe(0); expect(r.out).toContain('first'); expect(r.out).toContain('final');
 });
 
 // ---------- progresso (_op.sh) ----------
@@ -123,6 +145,14 @@ test('group: respeita o limite de sessões', () => {
 test('group create: envio do projeto que falha não é dado como sucesso', () => {
   const r = s.run('colab-group.sh', ['create', 'g', 'cpu', '--push', 'nao-existe']);
   expect(r.code).not.toBe(0);
+});
+test('group create: reenvia o projeto aos membros existentes após falha', () => {
+  s.write('broken.tgz', 'não é gzip');
+  expect(s.run('colab-group.sh', ['create', 'g', 'cpu', '--push', 'broken.tgz']).code).not.toBe(0);
+  expect(s.aliveNow()).toEqual(['g-1']);
+  s.write('p/source.txt', 'ok'); s.write('fake/vm/proj/target/cache', 'cache');
+  expect(s.run('colab-group.sh', ['create', 'g', 'cpu', '--push', 'p']).code).toBe(0);
+  expect(s.aliveNow()).toEqual(['g-1']); expect(s.read('fake/vm/proj/source.txt')).toBe('ok'); expect(s.read('fake/vm/proj/target/cache')).toBe('cache');
 });
 test('group down: se o desligamento falha, não esquece o grupo nem diz que desligou', () => {
   group('g', 'g-1'); s.alive('g-1'); s.write('fake/stop-fail', '');

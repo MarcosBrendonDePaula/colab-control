@@ -19,7 +19,7 @@ const HERE = dirname(Bun.fileURLToPath(import.meta.url));
 const ROOT = join(homedir(), '.colab-monitor'), RUNS = join(ROOT, 'runs'), OPS = join(ROOT, 'ops'), EVENTS = join(ROOT, 'events.log');
 const USAGE = join(ROOT, 'usage.log'), ACTIVE = join(ROOT, 'active'), KEEP = join(ROOT, 'keep'), SEEN = join(ROOT, 'seen'), CONFIG = join(ROOT, 'config.json');
 for (const d of [RUNS, OPS, KEEP, SEEN, ACTIVE]) mkdirSync(d, { recursive: true });
-const config = (): Config => parseConfig(rd(CONFIG));
+const config = (): Config => parseConfig(rd(CONFIG) ?? (existsSync(CONFIG) ? '' : null));
 const WIN = process.platform === 'win32';
 // Compilado (bun build --compile) o arquivo vive num FS virtual: scripts vêm da skill instalada, a UI vem embutida no binário.
 const COMPILED = HERE.includes('$bunfs') || HERE.includes('~BUN');

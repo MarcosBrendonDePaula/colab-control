@@ -43,8 +43,45 @@ echo "pacote: $(du -h "$TGZ" | cut -f1)"
 REMOTE="/content/_push-$$-$RANDOM.tgz"   # nome único: vários envios em paralelo não se atropelam
 MSYS_NO_PATHCONV=1 "$C" upload -s "$S" "$(cygpath -w "$TGZ" 2>/dev/null || echo "$TGZ")" "$REMOTE" < /dev/null
 [ -n "$TMPPKG" ] && rm -f "$TMPPKG"
-PRE=""; [ "$CLEAN" = 1 ] && PRE="rm -rf '$DST' &&"
-# .sh com CRLF (checkout do Windows) quebra no bash da VM: só avisa, não altera os arquivos
-FIND="find '$DST' -type d \( -name target -o -name node_modules \) -prune -o -type f -name '*.sh'"
-CRLF="crlf=\$($FIND -exec grep -l \$'\r\$' {} + | head -5); if [ -n \"\$crlf\" ]; then echo 'AVISO: scripts .sh com fim de linha do Windows (CRLF) vão falhar no bash da VM:'; echo \"\$crlf\"; echo 'Para corrigir na VM, rode:'; echo \"  $FIND -exec sed -i 's/\\\\r\\\$//' {} +\"; fi"
-COLAB_LABEL="${COLAB_LABEL:-enviar projeto → $DST}" bash "$(dirname "$0")/colab-sh.sh" "$S" "$PRE mkdir -p '$DST' && tar -xzf '$REMOTE' -C '$DST' && { $CRLF; rm -f '$REMOTE'; ls '$DST' | head; }"
+# Valida e extrai antes de tocar no destino. Em caso de erro de extração,
+# o projeto antigo fica intacto. O staging vive ao lado do destino (mesmo filesystem).
+REMOTE_CMD="$(printf 'dst=%q; remote=%q; clean=%q\n' "$DST" "$REMOTE" "$CLEAN"; cat <<'REMOTE_SCRIPT'
+# Remove barras finais para que mv opere sobre o diretório, não sobre seu conteúdo.
+while [ "${dst%/}" != "$dst" ]; do dst="${dst%/}"; done
+[ -n "$dst" ] && [ "$(basename -- "$dst")" != "." ] && [ "$(basename -- "$dst")" != ".." ] || { echo "destino inválido"; exit 1; }
+parent=$(dirname -- "$dst")
+mkdir -p -- "$parent" || exit 1
+work=$(mktemp -d "$parent/.colab-push.XXXXXX") || exit 1
+committed=0
+cleanup() {
+  if [ "$committed" = 0 ] && { [ -e "$work/previous" ] || [ -L "$work/previous" ]; }; then
+    if [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
+      mv -- "$work/previous" "$dst" || { echo "backup preservado em $work/previous" >&2; return; }
+    else
+      echo "backup preservado em $work/previous" >&2; return
+    fi
+  fi
+  rm -rf -- "$work"
+  rm -f -- "$remote"
+}
+trap cleanup EXIT
+mkdir "$work/new" && tar -xzf "$remote" -C "$work/new" || exit 1
+if [ "$clean" = 1 ]; then
+  if [ -e "$dst" ] || [ -L "$dst" ]; then mv -- "$dst" "$work/previous" || exit 1; fi
+  mv -- "$work/new" "$dst" || exit 1
+  committed=1
+else
+  mkdir -p -- "$dst" && cp -a -- "$work/new/." "$dst/" || exit 1
+fi
+# .sh com CRLF: só avisa, não altera os arquivos.
+crlf=$(find "$dst" -type d \( -name target -o -name node_modules \) -prune -o -type f -name '*.sh' -exec grep -l $'\r$' {} + | head -5)
+if [ -n "$crlf" ]; then
+  echo 'AVISO: scripts .sh com fim de linha do Windows (CRLF) vão falhar no bash da VM:'
+  echo "$crlf"
+  echo 'Para corrigir na VM, rode:'
+  printf "  find %q -type d \\( -name target -o -name node_modules \\) -prune -o -type f -name '*.sh' -exec sed -i 's/\\r$//' {} +\n" "$dst"
+fi
+ls "$dst" | head
+REMOTE_SCRIPT
+)"
+COLAB_LABEL="${COLAB_LABEL:-enviar projeto → $DST}" bash "$(dirname "$0")/colab-sh.sh" "$S" "$REMOTE_CMD"

@@ -14,6 +14,23 @@ const posix = (p: string) => p.replace(/\\/g, '/');
 
 const FAKE_COLAB = String.raw`#!/usr/bin/env bash
 F="$(cd "$(dirname "$0")" && pwd)"; echo "$*" >> "$F/calls"; touch "$F/alive"
+# O exec remoto real roda em Linux, mesmo quando o cliente/teste roda no macOS.
+export FAKE_COLAB_DIR="$F"
+stat() {
+  if [ "$1" = -c%s ]; then
+    local rc
+    if [ "$(uname -s)" = Darwin ]; then command stat -f %z "$2"; else command stat "$@"; fi
+    rc=$?
+    # Simula o final do processo entre amostrar o tamanho e ler o rc.
+    if [ "$rc" = 0 ] && [ -f "$FAKE_COLAB_DIR/bg-finish-after-stat" ] && [[ "$2" == *.log ]]; then
+      rm -f "$FAKE_COLAB_DIR/bg-finish-after-stat"
+      printf 'final\n' >> "$2"; echo 0 > "${'$'}{2%.log}.rc"
+    fi
+    return "$rc"
+  fi
+  command stat "$@"
+}
+export -f stat
 cmd="$1"; shift; s=""
 for ((i = 1; i <= $#; i++)); do [ "${'$'}{!i}" = -s ] && { j=$((i + 1)); s="${'$'}{!j}"; }; done
 lock() { until mkdir "$F/lock" 2>/dev/null; do sleep 0.05; done; trap 'rmdir "$F/lock"' EXIT; }   # máquinas em paralelo
