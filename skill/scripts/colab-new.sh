@@ -8,6 +8,7 @@ N="$1"; shift
 PUSH=""; DEST="/content/proj"; ARGS=()
 while [ $# -gt 0 ]; do case "$1" in --push) PUSH="$2"; shift 2;; --dest) DEST="$2"; shift 2;; *) ARGS+=("$1"); shift;; esac; done
 set -- "${ARGS[@]+"${ARGS[@]}"}"
+[ -z "$PUSH" ] || [ -d "$PUSH" ] || [ -f "$PUSH" ] || { echo "pasta ou pacote não encontrado: '$PUSH' (nenhuma máquina foi ligada)" >&2; exit 1; }
 PKG=""; PACKP=""
 if [ -n "$PUSH" ]; then   # começa a empacotar já, enquanto o Colab aloca a máquina
   if [ -f "$PUSH" ]; then PKG="$PUSH"; else PKG="$(mktemp -u).tgz"; bash "$HERE/colab-push.sh" --pack "$PUSH" "$PKG" >/dev/null & PACKP=$!; fi
@@ -26,7 +27,8 @@ while kill -0 $P 2>/dev/null; do
 done
 wait $P; tail -3 "$OUT"
 LAST="$(sed 's/\x1b\[[0-9;]*m//g' "$OUT" | grep -v '^\s*$' | tail -1)"; rm -f "$OUT"
-if "$C" sessions < /dev/null 2>/dev/null | grep -q "^\[$N\]"; then
+LIST="$("$C" sessions < /dev/null 2>/dev/null)"   # sem pipe: grep -q + pipefail daria falso "não subiu"
+if grep -q "^\[$N\]" <<< "$LIST"; then
   echo "$(date +%s) new $N -> ok" >> "$D/events.log"
   if [ -n "$PKG" ]; then
     op_set running "Enviando o projeto" 0.95

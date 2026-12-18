@@ -51,7 +51,7 @@ Enquanto isso, você acompanha tudo num **painel** no seu computador: o que est�
 |---|---|
 | **[Claude Code](https://claude.com/claude-code)** | É ele que usa a skill. |
 | **Uma conta Google** | Para usar o Colab. Máquinas melhores gastam *compute units* (veja [Custos e economia](#custos-e-economia)). |
-| **Python 3.10 ou mais novo** | Se faltar, o instalador avisa e mostra como instalar. |
+| **Python 3.10 ou mais novo** (ou o [`uv`](https://docs.astral.sh/uv/)) | Se faltar, o instalador avisa e mostra como instalar. |
 | **Git for Windows** (só no Windows) | O instalador instala para você, se o `winget` estiver disponível. |
 
 O resto — o [`google-colab-cli`](https://github.com/googlecolab/google-colab-cli) oficial do Google e o [Bun](https://bun.sh) — o instalador coloca sozinho.
@@ -131,6 +131,21 @@ O painel abre sozinho quando o Claude liga uma máquina. Para abrir quando quise
 
 > [!TIP]
 > Não sabe qual máquina pedir? Diga só o que quer fazer. A skill orienta o Claude a usar GPU apenas quando o trabalho realmente precisa, e máquinas baratas no resto.
+
+### Enviar o projeto para a máquina
+
+O Claude cuida disso sozinho. Se quiser fazer à mão (no Windows, pelo Git Bash):
+
+```bash
+PUSH=~/.claude/skills/colab/scripts/colab-push.sh
+bash $PUSH minha-maquina ./meu-projeto              # espelha: APAGA /content/proj na máquina e envia tudo
+bash $PUSH --no-clean minha-maquina ./meu-projeto   # envia por cima: mantém o que já foi compilado lá
+```
+
+- **Vai mexer no código e compilar várias vezes?** Use `--no-clean`: a máquina recompila só o que mudou. Arquivos que você apagou no seu computador continuam lá.
+- **O que não é enviado:** `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, `.next`, `.gradle` e o `target/` que fica ao lado de um `Cargo.toml` ou `pom.xml`.
+- **Para deixar mais coisas de fora:** `COLAB_PUSH_EXCLUDES="--exclude=dist --exclude=build"` antes do comando.
+- **Para enviar também `.next`, `.gradle` e `target/`:** `COLAB_PUSH_KEEP_BUILD=1` antes do comando.
 
 ## Um passeio pelo painel
 
@@ -258,6 +273,8 @@ Se quiser remover também o CLI do Google: `pip uninstall google-colab-cli` (ou 
 | `colab: command not found` | O terminal ainda não enxerga o comando `colab`. | Feche e abra um terminal novo. Os scripts da skill encontram o `colab` sozinhos, então o Claude normalmente não é afetado. |
 | Pede login de novo, ou o código não é aceito | O login expirou, ou o código foi colado no lugar errado. | Repita o [primeiro login](#primeiro-login-uma-vez-só). O código tem de ser colado na mesma janela que mostrou o endereço. |
 | Comando terminou com **código 255** / "conexão perdida" | A ligação com a máquina caiu. O comando **pode ter continuado** rodando lá. | Não repita às cegas: veja em **Execuções** e em **Máquinas** como está. Para tarefas longas (mais de ~10 minutos), peça ao Claude para rodar "em segundo plano com o `colab-bg`": o comando sobrevive a quedas de conexão e o acompanhamento retoma sozinho. |
+| `$'\r': command not found` ou `invalid option name` ao rodar um `.sh` na máquina | O script foi salvo com fim de linha do Windows (CRLF). | O `colab-push` avisa quando isso acontece e mostra o comando que corrige os arquivos na máquina. |
+| Erro em `Colab Control.vbs` ao ligar o Windows | Um instalador antigo gravou o arquivo de início automático com defeito. | Rode o [instalador](#instalação) de novo: ele regrava o arquivo. |
 | `Backend rejected accelerator` | Sua conta não tem direito àquela GPU. | Escolha outra (a H100, por exemplo, exige Colab Pro/Pro+). |
 | `Allocation refused` | Você atingiu o limite de máquinas ligadas ao mesmo tempo. | Desligue alguma máquina ou use menos. |
 | O painel não abre | O Colab Control não está no ar. | Rode `bash ~/.claude/skills/colab/scripts/colab-ensure-monitor.sh` (no Windows, pelo Git Bash) ou abra o app pelo menu Iniciar. |
@@ -299,6 +316,7 @@ Em poucas palavras:
 | [`skill/`](skill/) | O que vai para `~/.claude/skills/colab`: o `SKILL.md`, os scripts (`colab-new`, `colab-sh`, `colab-bg`, `colab-push`, `colab-group`, `colab-parallel`…) e o servidor. |
 | [`web/`](web/) | A interface do painel (React + Vite). O build vai para `skill/web/`. |
 | [`desktop/`](desktop/) | O app de desktop (Tauri): abre a interface e sobe o servidor se ele não estiver no ar. |
+| [`tests/`](tests/) | Testes automatizados dos scripts, do servidor e do instalador do Windows. |
 | [`docs/API.md`](docs/API.md) | O contrato da API do servidor. |
 
 ## Desenvolvimento
@@ -307,7 +325,10 @@ Em poucas palavras:
 cd web && bun install && bun run dev          # interface, com proxy para a API
 bun skill/server/server.ts 8098               # servidor a partir do código
 cd desktop && bun install && bun run dev      # app de desktop
+bun test tests                                # testes (na raiz do repositório)
 ```
+
+Os testes usam um `colab` falso e uma pasta temporária: não ligam máquinas nem gastam *compute units*.
 
 Para publicar uma versão, crie uma tag `vX.Y.Z`: o GitHub Actions compila o servidor e o app para Windows, Linux e macOS.
 

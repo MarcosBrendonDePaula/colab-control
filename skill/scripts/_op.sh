@@ -1,7 +1,11 @@
 # Operações com progresso (ligar máquina, criar grupo), gravadas em ~/.colab-monitor/ops/<id>.json — o painel só lê.
 # Uso: . _op.sh; op_begin <kind> <alvo> <detalhe>; op_set <status> <etapa> <progresso 0..1> [saída]
 OPS_DIR="$HOME/.colab-monitor/ops"; mkdir -p "$OPS_DIR"
-_js() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\r\n\t' '   ' | cut -c1-400; }
+# texto → conteúdo de string JSON: sem cores ANSI nem caracteres de controle; corta ANTES de escapar (para não partir um escape)
+_js() {
+  printf '%s' "$1" | tr '\r\n\t' '   ' | LC_ALL=C sed "s/$(printf '\033')\\[[0-9;?]*[A-Za-z]//g" \
+    | LC_ALL=C tr -d '\000-\037\177' | cut -c1-400 | LC_ALL=C sed 's/\\/\\\\/g; s/"/\\"/g'
+}
 op_begin() {
   OP_KIND="$1"; OP_TARGET="$2"; OP_DETAIL="$3"; OP_AT="$(date +%s)000"
   OP_ID="${COLAB_OP_ID:-$OP_AT-$OP_KIND-$OP_TARGET}"; OP_FILE="$OPS_DIR/$OP_ID.json"

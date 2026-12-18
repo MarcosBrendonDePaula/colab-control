@@ -6,7 +6,10 @@ on:
 permissions:
   contents: write
 jobs:
+  test:   # sem os testes passando, não há release
+    uses: ./.github/workflows/test.yml
   build:
+    needs: test
     strategy:
       fail-fast: false
       matrix:
@@ -48,10 +51,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: '${{ matrix.name }}', path: dist/* }
   release:
-    needs: build
+    needs: [test, build]
     runs-on: ubuntu-latest
     # publica com as plataformas que compilaram, mesmo se alguma falhar
-    if: always() && startsWith(github.ref, 'refs/tags/')
+    if: always() && needs.test.result == 'success' && startsWith(github.ref, 'refs/tags/')
     steps:
       - uses: actions/download-artifact@v4
         with: { path: dist, merge-multiple: true }

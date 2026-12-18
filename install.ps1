@@ -10,6 +10,20 @@ $Dest = Join-Path $SkillsDir 'colab'
 function Say($m) { Write-Host "==> $m" -ForegroundColor Yellow }
 function Ok($m) { Write-Host " v  $m" -ForegroundColor Green }
 function Warn($m) { Write-Host " !  $m" -ForegroundColor Red }
+# Programas nativos escrevem progresso no stderr; no PowerShell 5.1, com 'Stop', isso pode abortar o script.
+# Aqui só o código de saída ($LASTEXITCODE) decide se deu certo.
+function Invoke-Native([scriptblock]$Cmd) {
+  $ErrorActionPreference = 'Continue'
+  $global:LASTEXITCODE = 0
+  & $Cmd 2>&1 | ForEach-Object { "$_" }
+}
+# O Windows traz um python.exe em WindowsApps que só abre a Microsoft Store: vale apenas o que de fato executa.
+function Find-Python {
+  foreach ($c in @(Get-Command python, py -CommandType Application -All -ErrorAction SilentlyContinue)) {
+    $out = Invoke-Native { & $c.Source -c "print('py-ok')" }
+    if ($LASTEXITCODE -eq 0 -and $out -contains 'py-ok') { return $c.Source }
+  }
+}
 
 # 1) fonte
 $Src = $null
@@ -29,22 +43,24 @@ $gitBash = @("$env:ProgramFiles\Git\bin\bash.exe", "${env:ProgramFiles(x86)}\Git
 if ($gitBash) { Ok "Git Bash encontrado ($gitBash)" }
 else {
   Warn 'Git for Windows não encontrado (é ele que fornece o bash usado pelos scripts).'
-  if (Get-Command winget -ErrorAction SilentlyContinue) { Say 'Instalando com winget'; winget install --id Git.Git -e --source winget --accept-package-agreements }
+  if (Get-Command winget -ErrorAction SilentlyContinue) { Say 'Instalando com winget'; Invoke-Native { winget install --id Git.Git -e --source winget --accept-package-agreements } | Out-Host
+    if ($LASTEXITCODE -ne 0) { Warn "winget terminou com código $LASTEXITCODE; se o Git não foi instalado, baixe em https://git-scm.com/download/win" } }
   else { Warn 'Instale em https://git-scm.com/download/win e rode este instalador de novo.'; exit 1 }
 }
 
 # 3) google-colab-cli
-$py = Get-Command python -ErrorAction SilentlyContinue
-if (-not $py) { $py = Get-Command py -ErrorAction SilentlyContinue }
-$colabUser = if ($py) { Join-Path (& $py.Source -c "import sysconfig;print(sysconfig.get_path('scripts','nt_user'))") 'colab.exe' } else { '' }
+$py = Find-Python
+$scripts = if ($py) { Invoke-Native { & $py -c "import sysconfig;print(sysconfig.get_path('scripts','nt_user'))" } | Select-Object -Last 1 } else { '' }
+$colabUser = if ($scripts) { Join-Path $scripts 'colab.exe' } else { '' }
 if ((Get-Command colab -ErrorAction SilentlyContinue) -or ($colabUser -and (Test-Path $colabUser))) { Ok 'colab-cli já instalado' }
 else {
-  if (Get-Command uv -ErrorAction SilentlyContinue) { Say 'Instalando google-colab-cli (uv)'; uv tool install google-colab-cli }
+  if (Get-Command uv -ErrorAction SilentlyContinue) { Say 'Instalando google-colab-cli (uv)'; Invoke-Native { uv tool install google-colab-cli } | Out-Host
+    if ($LASTEXITCODE -ne 0) { Warn "uv falhou (código $LASTEXITCODE)"; exit 1 } }
   elseif ($py) {
     Say 'Instalando google-colab-cli (pip --user)'
-    & $py.Source -m pip install --user --upgrade google-colab-cli
+    Invoke-Native { & $py -m pip install --user --upgrade google-colab-cli } | Out-Host
+    if ($LASTEXITCODE -ne 0) { Warn "pip falhou (código $LASTEXITCODE)"; exit 1 }
     # coloca a pasta Scripts do usuário no PATH
-    $scripts = & $py.Source -c "import sysconfig;print(sysconfig.get_path('scripts','nt_user'))"
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     if ($userPath -notlike "*$scripts*") { [Environment]::SetEnvironmentVariable('Path', "$userPath;$scripts", 'User'); Ok "adicionado ao PATH: $scripts" }
   }
@@ -54,7 +70,8 @@ else {
 
 # 4) Bun
 if ((Get-Command bun -ErrorAction SilentlyContinue) -or (Test-Path "$HOME\.bun\bin\bun.exe")) { Ok 'Bun já instalado' }
-else { Say 'Instalando Bun (https://bun.sh)'; Invoke-RestMethod https://bun.sh/install.ps1 | Invoke-Expression; Ok 'Bun instalado' }
+else { Say 'Instalando Bun (https://bun.sh)'; Invoke-Native { Invoke-RestMethod https://bun.sh/install.ps1 | Invoke-Expression } | Out-Host
+  if (Test-Path "$HOME\.bun\bin\bun.exe") { Ok 'Bun instalado' } else { Warn 'Bun não foi instalado; veja https://bun.sh'; exit 1 } }
 
 # 5) skill
 Say "Copiando a skill para $Dest"
@@ -90,9 +107,15 @@ if ($env:COLAB_AUTOSTART -ne '0' -and (Test-Path $srv)) {
   $vbs = Join-Path ([Environment]::GetFolderPath('Startup')) 'Colab Control.vbs'
   # app na bandeja (ele sobe o servidor); sem o app, só o servidor
   $appExe = Join-Path $Bin 'colab-control.exe'
-  $run = if (Test-Path $appExe) { "$appExe"" --tray" } else { "$srv"" 8098" }
-  Set-Content -Encoding ASCII $vbs "CreateObject(""WScript.Shell"").Run """"""$run"", 0, False"
-  cscript //nologo $vbs | Out-Null
+  $target, $arg = if (Test-Path $appExe) { $appExe, '--tray' } else { $srv, '8098' }
+  # Unicode (UTF-16): em ASCII, um nome de usuário com acento corromperia o caminho
+  Set-Content -Encoding Unicode $vbs ('CreateObject("WScript.Shell").Run """{0}"" {1}", 0, False' -f $target, $arg)
+  Invoke-Native { cscript //nologo $vbs } | Out-Host
+  if ($LASTEXITCODE -ne 0) {
+    Warn "Não consegui validar o início automático (código $LASTEXITCODE)."
+    Remove-Item -LiteralPath $vbs -Force -ErrorAction SilentlyContinue
+    exit 1
+  }
   Ok 'Colab Control inicia com o Windows (desativar: apague "Colab Control.vbs" da pasta Inicializar)'
 }
 

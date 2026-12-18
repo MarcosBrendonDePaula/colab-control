@@ -21,7 +21,7 @@ case "$OS" in
     STARTUP="$(cygpath -u "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Startup"; F="$STARTUP/Colab Control.vbs"
     case "$CMD" in
       on)  W="$(cygpath -w "$RUN_BIN")"
-           printf 'CreateObject("WScript.Shell").Run """%s"" %s", 0, False\r\n' "$W" "$RUN_ARG" > "$F"
+           printf 'CreateObject("WScript.Shell").Run """%s"" %s", 0, False\r\n' "$W" "$RUN_ARG" | { printf '\377\376'; iconv -f UTF-8 -t UTF-16LE; } > "$F"   # UTF-16: caminho com acento
            cscript //nologo "$(cygpath -w "$F")" >/dev/null 2>&1 || true; echo "ativado: $F" ;;
       off) rm -f "$F"; echo "desativado" ;;
       *)   [ -f "$F" ] && echo "ativo ($F)" || echo "inativo" ;;
