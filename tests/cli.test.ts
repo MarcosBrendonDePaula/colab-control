@@ -91,3 +91,18 @@ test('build: opções são achadas mesmo com a ajuda colorida (o GitHub Actions 
   const r = Bun.spawnSync([Bun.which('python3') && !WIN ? 'python3' : 'python', '-c', code, join(REPO, 'scripts', 'build-colab-cli.py')], { stdin: Buffer.from(help) });
   expect(r.stdout.toString().trim()).toBe("['--tpu']");
 });
+test('build: o executável aceita `-m colab_cli.cli`, que o `colab ssh` usa para se chamar de novo', () => {
+  const py = Bun.which('python3') && !WIN ? 'python3' : 'python';
+  s.write('colab_cli/__init__.py', ''); s.write('colab_cli/cli.py', 'import sys\ndef main(): print(sys.argv[1:])\n');
+  const gen = 'import runpy,sys; sys.stdout.write(runpy.run_path(sys.argv[1])["ENTRY"])';
+  s.write('colab_main.py', Bun.spawnSync([py, '-c', gen, join(REPO, 'scripts', 'build-colab-cli.py')]).stdout.toString());
+  const argv = (...a: string[]) => Bun.spawnSync([py, 'colab_main.py', ...a], { cwd: s.home }).stdout.toString().trim();
+  expect(argv('-m', 'colab_cli.cli', '--auth', 'adc', 'ssh', '--proxy-mode')).toBe("['--auth', 'adc', 'ssh', '--proxy-mode']");
+  expect(argv('exec', '-s', 'x')).toBe("['exec', '-s', 'x']");
+});
+test('build: mudar o empacotamento muda a versão do pacote, senão o instalador pula o conserto', () => {
+  const py = Bun.which('python3') && !WIN ? 'python3' : 'python';
+  const code = 'import runpy,sys; v=runpy.run_path(sys.argv[1])["package_version"]; print(v("0.8.1", b"a")); print(v("0.8.1", b"b")); print(v("0.8.1", b"a"))';
+  const [a, b, again] = Bun.spawnSync([py, '-c', code, join(REPO, 'scripts', 'build-colab-cli.py')]).stdout.toString().trim().split(/\r?\n/);
+  expect(a).toMatch(/^0\.8\.1\+[0-9a-f]{8}$/); expect(a).not.toBe(b); expect(a).toBe(again!);
+});

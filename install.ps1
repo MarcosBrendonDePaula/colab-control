@@ -25,6 +25,15 @@ function Find-Python {
   }
 }
 
+# para o app e o servidor que rodam de $Bin (senão a versão antiga segue no ar) e diz o que parou; o app vai primeiro
+function Stop-ColabControl($Bin) {
+  $p = @(Get-Process colab-control, colab-control-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Bin\*" } | Sort-Object ProcessName)
+  $nomes = @($p | ForEach-Object { $_.ProcessName } | Sort-Object -Unique)   # depois de parar, o processo não tem mais nome
+  $p | Stop-Process -Force -ErrorAction SilentlyContinue
+  $p | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+  $nomes
+}
+
 # `colab` embutido: uma pasta por versão (nunca sobrescreve um colab.exe em uso); `current` diz qual usar
 function Install-ColabCli($Archive, $UserHome) {
   $root = Join-Path $UserHome '.colab-control\colab-cli'; New-Item -ItemType Directory -Force $root | Out-Null
@@ -114,16 +123,25 @@ Ok 'skill instalada'
 
 # 6) executáveis do Colab Control (API + interface) da última release
 $Bin = Join-Path $HOME '.colab-control\bin'; New-Item -ItemType Directory -Force $Bin | Out-Null
+# baixa tudo antes de parar qualquer coisa: sem rede, o que está rodando continua
+$novos = @()
 foreach ($a in 'colab-control-server', 'colab-control') {
   try {
-    $dst = Join-Path $Bin "$a.exe"; $tmp = "$dst.tmp"
-    Invoke-WebRequest "https://github.com/$Repo/releases/latest/download/$a-windows-x64.exe" -OutFile $tmp -UseBasicParsing
-    # o exe pode estar em uso (servidor rodando): renomeia o atual (permitido) em vez de sobrescrever
-    Remove-Item "$dst.old" -Force -ErrorAction SilentlyContinue
-    if (Test-Path $dst) { Rename-Item $dst "$a.exe.old" }
-    Rename-Item $tmp "$a.exe"; Ok "$a baixado"
+    Invoke-WebRequest "https://github.com/$Repo/releases/latest/download/$a-windows-x64.exe" -OutFile (Join-Path $Bin "$a.exe.tmp") -UseBasicParsing
+    $novos += $a
   }
   catch { Warn "$a sem release ainda (a skill usa bun + server.ts)" }
+}
+$parados = @()
+if ($novos) { $parados = @(Stop-ColabControl $Bin) }
+foreach ($a in $novos) {
+  try {
+    $dst = Join-Path $Bin "$a.exe"
+    Remove-Item "$dst.old" -Force -ErrorAction SilentlyContinue
+    if (Test-Path $dst) { Rename-Item $dst "$a.exe.old" }
+    Rename-Item "$dst.tmp" "$a.exe"; Ok "$a baixado"
+  }
+  catch { Warn "não consegui trocar $a.exe: $($_.Exception.Message)" }
 }
 # atalho no Menu Iniciar para o app
 $app = Join-Path $Bin 'colab-control.exe'
@@ -149,6 +167,10 @@ if ($env:COLAB_AUTOSTART -ne '0' -and (Test-Path $srv)) {
   }
   Ok 'Colab Control inicia com o Windows (desativar: apague "Colab Control.vbs" da pasta Inicializar)'
 }
+# sem início automático, quem estava rodando volta a rodar
+elseif ($parados -contains 'colab-control') { Start-Process (Join-Path $Bin 'colab-control.exe') '--tray' }
+elseif ($parados) { Start-Process $srv '8098' -WindowStyle Hidden }
+if ($parados) { Ok 'Colab Control reiniciado com a versão nova' }
 
 Write-Host @"
 

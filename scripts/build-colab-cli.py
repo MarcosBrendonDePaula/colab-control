@@ -4,7 +4,7 @@ Uso: python scripts/build-colab-cli.py dist/colab-cli-<plataforma>.tar.gz
 Instala no Python atual o PyInstaller e o google-colab-cli da release MAIS RECENTE do repositório do Google
 (COLAB_CLI_REF=<tag|branch|commit> escolhe outra). Se o CLI novo não tiver o que a skill usa, o build falha.
 """
-import os, re, shutil, subprocess, sys, sysconfig, tarfile, tempfile
+import hashlib, os, re, shutil, subprocess, sys, sysconfig, tarfile, tempfile
 from importlib import metadata
 from pathlib import Path
 
@@ -12,6 +12,15 @@ REPO = "https://github.com/googlecolab/google-colab-cli"
 # comandos e opções que os scripts e o painel usam
 NEEDS = {"new": ["--session", "--gpu", "--tpu", "--high-mem"], "exec": ["--session", "--timeout"], "stop": ["--session"],
          "status": ["--session"], "upload": ["--session"], "restart-kernel": ["--session"], "sessions": [], "usage": [], "run": []}
+
+
+# entrada do executável. O `colab ssh` se chama de novo como `<python> -m colab_cli.cli ...`; aqui o "python" é o próprio exe
+ENTRY = """import sys
+from colab_cli.cli import main
+if sys.argv[1:3] == ["-m", "colab_cli.cli"]:
+    del sys.argv[1:3]
+main()
+"""
 
 
 def latest_tag(ls_remote: str) -> str:
@@ -26,6 +35,11 @@ def missing_options(help_text: str, opts: list) -> list:
     return [o for o in opts if o not in plain]
 
 
+def package_version(cli_version: str, script: bytes) -> str:
+    """Nome da pasta instalada: muda junto com o empacotamento, para um conserto não ser pulado."""
+    return f"{cli_version}+{hashlib.sha256(script).hexdigest()[:8]}"
+
+
 def run(*args, **kw):
     return subprocess.run([str(a) for a in args], check=True, stdin=subprocess.DEVNULL, **kw)
 
@@ -37,7 +51,7 @@ def main(out: Path):
     run(sys.executable, "-m", "pip", "install", "-q", "pyinstaller", f"google-colab-cli @ git+{REPO}@{ref}")
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        (tmp / "colab_main.py").write_text("from colab_cli.cli import main\nmain()\n", encoding="utf-8")
+        (tmp / "colab_main.py").write_text(ENTRY, encoding="utf-8")
         run(sys.executable, "-m", "PyInstaller", "--onedir", "--name", "colab", "--log-level", "ERROR",
             "--collect-all", "colab_cli", "--collect-all", "jupyter_kernel_client",
             "--copy-metadata", "google-colab-cli", "colab_main.py", cwd=tmp)
@@ -45,13 +59,15 @@ def main(out: Path):
         exe = pkg / ("colab.exe" if sys.platform == "win32" else "colab")
         # prova de que o pacote roda sozinho e ainda tem tudo o que usamos
         run(exe, "version")
+        run(exe, "-m", "colab_cli.cli", "version")   # é como o `colab ssh` se chama
         env = {**os.environ, "NO_COLOR": "1", "COLUMNS": "200", "PYTHONIOENCODING": "utf-8"}
         for cmd, opts in NEEDS.items():
             text = run(exe, cmd, "--help", capture_output=True, encoding="utf-8", env=env).stdout
             missing = missing_options(text, opts)
             if missing:
                 sys.exit(f"o `colab {cmd}` de {ref} não tem mais: {', '.join(missing)}")
-        (pkg / "VERSION").write_text(metadata.version("google-colab-cli") + "\n", encoding="utf-8")
+        (pkg / "VERSION").write_text(package_version(metadata.version("google-colab-cli"), Path(__file__).read_bytes()) + "\n",
+                                     encoding="utf-8")
         # licenças do que vai junto: Python, o CLI e as dependências
         lic = pkg / "licenses"
         lic.mkdir()
