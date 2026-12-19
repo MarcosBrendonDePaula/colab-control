@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanConfig, DEFAULTS, download, localHost, looksFailed, parseConfig, utf8End, validGroup, validSession } from '../skill/server/lib';
+import { cleanConfig, copyTree, DEFAULTS, download, localHost, looksFailed, parseConfig, utf8End, validGroup, validSession } from '../skill/server/lib';
 
 test('config inválida cai no valor anterior', () => {
   for (const v of ['abc', null, '', '   ', NaN, {}, [], true]) expect(cleanConfig({ idleMin: v }).idleMin).toBe(20);
@@ -49,4 +49,17 @@ describe('download', () => {
     await expect(download(url(p), f, { idleMs: 400 })).rejects.toThrow('parado'); expect(existsSync(f)).toBe(false);
   });
   test('download lento, mas andando, termina', async () => { await download(url('/lento'), f, { idleMs: 600 }); expect(readFileSync(f).length).toBe(60); });
+});
+
+test('atualização copia a skill mesmo quando a pasta é uma junction/link', () => {
+  const d = mkdtempSync(join(tmpdir(), 'colab-link-'));
+  try {
+    for (const n of ['pacote', 'real']) mkdirSync(join(d, n));
+    writeFileSync(join(d, 'pacote', 'SKILL.md'), 'novo');
+    symlinkSync(join(d, 'real'), join(d, 'skill'), 'junction');   // fora do Windows vira link de pasta comum
+    copyTree(join(d, 'pacote'), join(d, 'skill'));
+    expect(readFileSync(join(d, 'real', 'SKILL.md'), 'utf8')).toBe('novo');
+    copyTree(join(d, 'pacote'), join(d, 'ainda-nao-existe'));
+    expect(existsSync(join(d, 'ainda-nao-existe', 'SKILL.md'))).toBe(true);
+  } finally { rmSync(d, { recursive: true, force: true }); }
 });
