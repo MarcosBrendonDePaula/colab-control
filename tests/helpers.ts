@@ -33,7 +33,7 @@ stat() {
 export -f stat
 cmd="$1"; shift; s=""
 for ((i = 1; i <= $#; i++)); do [ "${'$'}{!i}" = -s ] && { j=$((i + 1)); s="${'$'}{!j}"; }; done
-lock() { until mkdir "$F/lock" 2>/dev/null; do sleep 0.05; done; trap 'rmdir "$F/lock"' EXIT; }   # máquinas em paralelo
+lock() { until (set -C; : > "$F/lock") 2>/dev/null; do sleep 0.05; done; trap 'rm -f "$F/lock"' EXIT; }   # máquinas em paralelo (mkdir do uutils, no ubuntu-26.04, não é atômico)
 case "$cmd" in
   sessions) [ -f "$F/sessions-fail" ] && { echo "HTTP 500" >&2; exit 1; }
     while read -r n; do echo "[$n] m-1 | Hardware: CPU | Shape: Standard"; sleep 0.05; done < "$F/alive" ;;

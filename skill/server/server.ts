@@ -2,10 +2,10 @@
 // Uso: bun colab-monitor.ts [porta=8098]   (normalmente iniciado por colab-ensure-monitor.sh)
 // STATELESS: tudo vem do disco (~/.colab-monitor) e do `colab`; reiniciar o painel não perde nada.
 // Segurança: escuta só em 127.0.0.1 e toda ação exige o header X-Colab-Control (bloqueia pedidos vindos de outros sites).
-import { readdirSync, readFileSync, existsSync, statSync, openSync, readSync, closeSync, mkdirSync, appendFileSync, writeFileSync, unlinkSync, renameSync, cpSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync, statSync, openSync, readSync, closeSync, mkdirSync, appendFileSync, writeFileSync, unlinkSync, renameSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
-import { type Config, cleanConfig, download, localHost, looksFailed, parseConfig, utf8End, validGroup, validSession } from './lib.ts';
+import { type Config, cleanConfig, copyTree, download, localHost, looksFailed, parseConfig, utf8End, validGroup, validSession } from './lib.ts';
 // no Windows, todo processo filho sem janela (o colab.exe e o bash são apps de console)
 const spawnH = (cmd: string[], opts: any = {}) => Bun.spawn(cmd, { windowsHide: true, ...opts });
 const spawnSyncH = (cmd: string[], opts: any = {}) => Bun.spawnSync(cmd, { windowsHide: true, ...opts });
@@ -35,7 +35,9 @@ const BASH = process.env.COLAB_BASH ?? (WIN
   ? ['C:/Program Files/Git/bin/bash.exe', 'C:/Program Files (x86)/Git/bin/bash.exe', join(homedir(), 'AppData/Local/Programs/Git/bin/bash.exe')].find(existsSync) ?? 'bash'
   : 'bash');
 // colab: mesma resolução dos scripts (_env.sh) → caminho nativo
-const COLAB = process.env.COLAB_EXE ?? (() => {
+// no Windows o COLAB_EXE do ambiente pode vir no formato do Git Bash (/c/...), que o processo nativo não abre
+const native = (p?: string) => WIN && p?.startsWith('/') ? spawnSyncH([BASH, '-c', 'cygpath -m "$1"', '_', p]).stdout.toString().trim() || p : p;
+const COLAB = native(process.env.COLAB_EXE) ?? (() => {
   const w = Bun.which('colab'); if (w) return w;
   // pasta de scripts do Python (pip --user / global) e ~/.local/bin (uv/pipx), sem depender do bash
   for (const py of WIN ? ['python', 'py', 'python3'] : ['python3', 'python']) {
@@ -176,7 +178,7 @@ async function selfUpdate() {
     if (tx.exitCode !== 0) throw new Error('tar falhou ao extrair a skill: ' + tx.stderr.toString().trim().slice(0, 200));
     const srcRoot = readdirSync(tmp).map((n) => join(tmp, n)).find((d) => existsSync(join(d, 'skill', 'SKILL.md')));
     if (!srcRoot) throw new Error('pacote da skill inválido');
-    cpSync(join(srcRoot, 'skill'), SKILL_DIR, { recursive: true, force: true });
+    copyTree(join(srcRoot, 'skill'), SKILL_DIR);
     rmSync(tmp, { recursive: true, force: true });
     for (const [, target] of plan) swap(target, target + '.new');
     upd.status = 'restarting'; event(`update ok -> ${upd.latest}, reiniciando`);

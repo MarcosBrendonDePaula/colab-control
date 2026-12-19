@@ -1,6 +1,6 @@
 // Funções do servidor sem estado nem efeito ao importar (testadas em tests/lib.test.ts).
 import { createHash } from 'node:crypto';
-import { createWriteStream, unlinkSync } from 'node:fs';
+import { cpSync, createWriteStream, existsSync, realpathSync, unlinkSync } from 'node:fs';
 
 export type Config = { idleMin: number; rateAlert: number; autoStop: boolean };
 export const DEFAULTS: Config = { idleMin: 20, rateAlert: 10, autoStop: true };
@@ -71,4 +71,9 @@ export async function download(url: string, to: string, o: { sha256?: string; id
     try { unlinkSync(to); } catch {}
     throw e;
   } finally { clearTimeout(timer); }
+}
+
+/** Copia uma pasta por cima de outra. O destino pode ser junction/link (o cpSync sozinho recusa copiar por cima do link). */
+export function copyTree(src: string, dest: string) {
+  cpSync(src, existsSync(dest) ? realpathSync(dest) : dest, { recursive: true, force: true });
 }

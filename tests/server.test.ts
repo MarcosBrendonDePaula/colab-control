@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from 'bun:test';
 import { appendFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { REPO, type Sandbox, sandbox } from './helpers';
+import { REPO, type Sandbox, WIN, sandbox } from './helpers';
 
 setDefaultTimeout(30_000);
 const PORT = 20000 + Math.floor(Math.random() * 2000), URL_ = `http://127.0.0.1:${PORT}`;
@@ -80,4 +80,14 @@ test('desligar máquina com "503" no nome não aparece como falha', async () => 
   expect((await post('stop', { name: 'job-503' })).status).toBe(200);
   const op = await until(async () => (await state()).ops.find((o: any) => o.target === 'job-503' && o.status !== 'running'));
   expect(s.aliveNow()).toEqual(['m1']); expect(op.status).toBe('ok');
+});
+test.skipIf(!WIN)('Windows: COLAB_EXE no formato do Git Bash (/c/...) lista as máquinas', async () => {
+  const b = sandbox(); b.alive('m1');
+  const exe = b.bash(`cygpath -u '${b.posix(b.nativeColab)}'`).out.trim();
+  expect(exe.startsWith('/')).toBe(true);
+  const port = PORT + 2500;
+  const p = Bun.spawn([process.execPath, join(REPO, 'skill', 'server', 'server.ts'), String(port)], { env: { ...b.env, COLAB_EXE: exe }, stdout: 'ignore', stderr: 'ignore' });
+  try {
+    await until(async () => { try { return ((await (await fetch(`http://127.0.0.1:${port}/api/state`, { headers: { 'x-colab-control': '1' } })).json()) as any).machines.length === 1; } catch { return false; } }, 25_000);
+  } finally { p.kill(); await p.exited; b.cleanup(); }
 });
