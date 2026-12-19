@@ -18,16 +18,33 @@ if [ -z "$SRC" ] || [ ! -f "$SRC/skill/SKILL.md" ]; then
   SRC="$(ls -d "$TMP"/*/ | head -1)"; SRC="${SRC%/}"
 fi
 
-# 2) google-colab-cli
-. "$SRC/skill/scripts/_env.sh"   # acha o colab mesmo fora do PATH (pasta de scripts do Python, ~/.local/bin)
-if [ "$COLAB_EXE" != colab ] || command -v colab >/dev/null 2>&1; then ok "colab-cli já instalado ($COLAB_EXE)"
+# 2) google-colab-cli: primeiro o pacote pronto da release (não precisa de Python); sem ele, instala pelo Python
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) PLAT=linux-x64; EXT="" ;; Darwin-arm64) PLAT=macos-arm64; EXT="" ;;
+  MINGW*|MSYS*|CYGWIN*) PLAT=windows-x64; EXT=".exe" ;; *) PLAT=""; EXT="" ;;
+esac
+CLI_OK=0
+if [ -n "$PLAT" ]; then
+  PKG="$(mktemp)"
+  if curl -fsSL "https://github.com/$REPO/releases/latest/download/colab-cli-$PLAT.tar.gz" -o "$PKG" && bash "$SRC/skill/scripts/colab-cli-install.sh" "$PKG"; then
+    CLI_OK=1; ok "colab-cli baixado (não precisa de Python)"
+    # deixa o comando `colab` no terminal, sem passar por cima de um que já exista
+    if ! command -v colab >/dev/null 2>&1; then mkdir -p "$HOME/.local/bin"; ln -sf "$HOME/.colab-control/bin/colab" "$HOME/.local/bin/colab"
+      case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "adicione $HOME/.local/bin ao PATH para usar o comando 'colab'";; esac
+    fi
+  else warn "sem colab-cli pronto para $PLAT nesta release"; fi
+  rm -f "$PKG"
+fi
+. "$SRC/skill/scripts/_env.sh"   # acha o colab mesmo fora do PATH (embutido, pasta de scripts do Python, ~/.local/bin)
+if [ "$CLI_OK" = 1 ]; then :
+elif [ "$COLAB_EXE" != colab ] || command -v colab >/dev/null 2>&1; then ok "colab-cli já instalado ($COLAB_EXE)"
 else
   say "Instalando google-colab-cli"
   if command -v uv >/dev/null 2>&1; then uv tool install google-colab-cli
   elif command -v pipx >/dev/null 2>&1; then pipx install google-colab-cli
   else
     PY="$(command -v python3 || command -v python || true)"
-    [ -n "$PY" ] || { warn "Python 3 não encontrado. Instale Python 3.10+ e rode de novo."; exit 1; }
+    [ -n "$PY" ] || { warn "Python 3 não encontrado. Instale Python 3.12+ e rode de novo."; exit 1; }
     "$PY" -m pip install --user --upgrade google-colab-cli
   fi
   ok "colab-cli instalado"
@@ -46,10 +63,6 @@ mkdir -p "$DEST"; cp -R "$SRC/skill/." "$DEST/"; chmod +x "$DEST"/scripts/*.sh 2
 ok "skill instalada"
 
 # 5) executáveis do Colab Control (API + interface) da última release
-case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) PLAT=linux-x64; EXT="" ;; Darwin-arm64) PLAT=macos-arm64; EXT="" ;;
-  MINGW*|MSYS*|CYGWIN*) PLAT=windows-x64; EXT=".exe" ;; *) PLAT="" ;;
-esac
 BIN="$HOME/.colab-control/bin"; mkdir -p "$BIN"
 if [ -n "$PLAT" ]; then
   for a in colab-control-server colab-control; do

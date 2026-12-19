@@ -49,6 +49,14 @@ jobs:
           cd desktop && bun install && bun run server:bin
           cd src-tauri && cargo build --release
           cp target/release/colab-control${{ matrix.ext }} ../../dist/colab-control-${{ matrix.name }}${{ matrix.ext }}
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      # sempre a release mais recente do google-colab-cli; se ela quebrar, o resto da release sai assim mesmo
+      # (o instalador e a atualização mantêm o colab que já existe)
+      - name: colab-cli sem Python (PyInstaller)
+        continue-on-error: true
+        shell: bash
+        run: python scripts/build-colab-cli.py dist/colab-cli-${{ matrix.name }}.tar.gz
       - uses: actions/upload-artifact@v4
         with: { name: '${{ matrix.name }}', path: dist/* }
   release:

@@ -1,9 +1,12 @@
 # Resolve o executável do colab-cli em qualquer SO. Incluído (source) pelos outros scripts.
-# Ordem: $COLAB_EXE → `colab` no PATH → pasta de scripts do Python do usuário → ~/.local/bin (uv/pipx).
+# Ordem: $COLAB_EXE → embutido (~/.colab-control/colab-cli, não precisa de Python) → `colab` no PATH → pasta de scripts do Python do usuário → ~/.local/bin (uv/pipx).
 colab_resolve() {
   [ -n "${COLAB_EXE:-}" ] && { echo "$COLAB_EXE"; return; }
+  local py d f v="" cli="$HOME/.colab-control/colab-cli"
+  [ -f "$cli/current" ] && read -r v < "$cli/current"
+  v="${v%$'\r'}"
+  if [ -n "$v" ]; then for f in "$cli/$v/colab.exe" "$cli/$v/colab"; do [ -x "$f" ] && { echo "$f"; return; }; done; fi
   command -v colab 2>/dev/null && return
-  local py d
   for py in python3 python py; do
     command -v "$py" >/dev/null 2>&1 || continue
     for d in "$("$py" -c "import sysconfig;print(sysconfig.get_path('scripts','nt_user' if __import__('os').name=='nt' else 'posix_user'))" 2>/dev/null)" \

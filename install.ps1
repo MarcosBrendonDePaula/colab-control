@@ -1,7 +1,7 @@
 # Instalador do Colab Control para Windows (PowerShell 5.1+).
 #   irm https://raw.githubusercontent.com/MarcosBrendonDePaula/colab-control/main/install.ps1 | iex
 # ou, dentro do repositório clonado:  powershell -ExecutionPolicy Bypass -File install.ps1
-# O que faz: confere Git for Windows (bash), instala google-colab-cli e Bun se faltarem e copia a skill para ~/.claude/skills/colab.
+# O que faz: confere Git for Windows (bash), baixa o colab-cli pronto (sem precisar de Python) e o Colab Control e copia a skill para ~/.claude/skills/colab.
 $ErrorActionPreference = 'Stop'
 $Repo = 'MarcosBrendonDePaula/colab-control'
 $Branch = if ($env:COLAB_CONTROL_BRANCH) { $env:COLAB_CONTROL_BRANCH } else { 'main' }
@@ -23,6 +23,25 @@ function Find-Python {
     $out = Invoke-Native { & $c.Source -c "print('py-ok')" }
     if ($LASTEXITCODE -eq 0 -and $out -contains 'py-ok') { return $c.Source }
   }
+}
+
+# `colab` embutido: uma pasta por versão (nunca sobrescreve um colab.exe em uso); `current` diz qual usar
+function Install-ColabCli($Archive, $UserHome) {
+  $root = Join-Path $UserHome '.colab-control\colab-cli'; New-Item -ItemType Directory -Force $root | Out-Null
+  $new = Join-Path $root ('.novo-' + [guid]::NewGuid()); New-Item -ItemType Directory -Force $new | Out-Null
+  try {
+    Invoke-Native { & "$env:SystemRoot\System32\tar.exe" -xzf $Archive -C $new } | Out-Null
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $new 'colab.exe'))) { throw 'pacote do colab inválido' }
+    $v = (Get-Content (Join-Path $new 'VERSION') -TotalCount 1).Trim()
+    if ($v -notmatch '^\w[\w.+-]*$') { throw 'pacote do colab inválido' }
+    $dst = Join-Path $root $v
+    if (-not (Test-Path (Join-Path $dst 'colab.exe'))) { if (Test-Path $dst) { Remove-Item -Recurse -Force $dst }; Move-Item $new $dst }
+    [IO.File]::WriteAllText((Join-Path $root 'current'), "$v`n")
+    # `colab.cmd`: comando que sempre chama a versão atual (inclusive depois da atualização automática)
+    $bin = Join-Path $UserHome '.colab-control\bin'; New-Item -ItemType Directory -Force $bin | Out-Null
+    Set-Content -Encoding ASCII (Join-Path $bin 'colab.cmd') '@echo off', 'set /p V=<"%~dp0..\colab-cli\current"', '"%~dp0..\colab-cli\%V%\colab.exe" %*'
+  }
+  finally { if (Test-Path $new) { Remove-Item -Recurse -Force $new } }
 }
 
 # 1) fonte
@@ -48,7 +67,18 @@ else {
   else { Warn 'Instale em https://git-scm.com/download/win e rode este instalador de novo.'; exit 1 }
 }
 
-# 3) google-colab-cli
+# 3) google-colab-cli: primeiro o pacote pronto da release (não precisa de Python); sem ele, instala pelo Python
+$cliOk = $false
+try {
+  $pkg = Join-Path $env:TEMP ("colab-cli-" + [guid]::NewGuid() + ".tar.gz")
+  Invoke-WebRequest "https://github.com/$Repo/releases/latest/download/colab-cli-windows-x64.tar.gz" -OutFile $pkg -UseBasicParsing
+  Install-ColabCli $pkg $HOME; Remove-Item $pkg -Force; $cliOk = $true; Ok 'colab-cli baixado (não precisa de Python)'
+  $cliBin = Join-Path $HOME '.colab-control\bin'
+  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  if ($userPath -notlike "*$cliBin*") { [Environment]::SetEnvironmentVariable('Path', "$userPath;$cliBin", 'User'); Ok "adicionado ao PATH: $cliBin" }
+}
+catch { Warn "sem colab-cli pronto nesta release: $($_.Exception.Message)" }
+if (-not $cliOk) {
 $py = Find-Python
 $scripts = if ($py) { Invoke-Native { & $py -c "import sysconfig;print(sysconfig.get_path('scripts','nt_user'))" } | Select-Object -Last 1 } else { '' }
 $colabUser = if ($scripts) { Join-Path $scripts 'colab.exe' } else { '' }
@@ -66,6 +96,7 @@ else {
   }
   else { Warn 'Python 3.10+ não encontrado. Instale (winget install Python.Python.3.13) e rode de novo.'; exit 1 }
   Ok 'colab-cli instalado'
+}
 }
 
 # 4) Bun

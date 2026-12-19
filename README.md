@@ -51,10 +51,9 @@ Enquanto isso, você acompanha tudo num **painel** no seu computador: o que est�
 |---|---|
 | **[Claude Code](https://claude.com/claude-code)** | É ele que usa a skill. |
 | **Uma conta Google** | Para usar o Colab. Máquinas melhores gastam *compute units* (veja [Custos e economia](#custos-e-economia)). |
-| **Python 3.10 ou mais novo** (ou o [`uv`](https://docs.astral.sh/uv/)) | Se faltar, o instalador avisa e mostra como instalar. |
 | **Git for Windows** (só no Windows) | O instalador instala para você, se o `winget` estiver disponível. |
 
-O resto — o [`google-colab-cli`](https://github.com/googlecolab/google-colab-cli) oficial do Google e o [Bun](https://bun.sh) — o instalador coloca sozinho.
+O resto — o [`google-colab-cli`](https://github.com/googlecolab/google-colab-cli) oficial do Google e o [Bun](https://bun.sh) — o instalador coloca sozinho. **Não é preciso instalar Python**: o `colab` vem pronto, com tudo o que usa. Só em plataformas sem pacote pronto o instalador recorre ao Python 3.12+ ou ao [`uv`](https://docs.astral.sh/uv/).
 
 ## Instalação
 
@@ -263,7 +262,7 @@ bash ~/.claude/skills/colab/scripts/colab-autostart.sh off
 rm -rf ~/.claude/skills/colab ~/.colab-monitor ~/.colab-control
 ```
 
-Se quiser remover também o CLI do Google: `pip uninstall google-colab-cli` (ou `uv tool uninstall google-colab-cli`, se foi instalado com o uv).
+O `colab` que o instalador baixa fica em `~/.colab-control` e sai junto. Se você também o instalou pelo Python: `pip uninstall google-colab-cli` (ou `uv tool uninstall google-colab-cli`).
 
 ## Solução de problemas
 

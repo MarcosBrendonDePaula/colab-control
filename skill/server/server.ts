@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync, existsSync, statSync, openSync, readSync, closeSync, mkdirSync, appendFileSync, writeFileSync, unlinkSync, renameSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
-import { type Config, cleanConfig, copyTree, download, localHost, looksFailed, parseConfig, utf8End, validGroup, validSession } from './lib.ts';
+import { type Config, cleanConfig, copyTree, download, installCli, pickColab, localHost, looksFailed, parseConfig, utf8End, validGroup, validSession } from './lib.ts';
 // no Windows, todo processo filho sem janela (o colab.exe e o bash são apps de console)
 const spawnH = (cmd: string[], opts: any = {}) => Bun.spawn(cmd, { windowsHide: true, ...opts });
 const spawnSyncH = (cmd: string[], opts: any = {}) => Bun.spawnSync(cmd, { windowsHide: true, ...opts });
@@ -34,10 +34,10 @@ try { const m = (await import('./web-embed.ts')).default as Record<string, [stri
 const BASH = process.env.COLAB_BASH ?? (WIN
   ? ['C:/Program Files/Git/bin/bash.exe', 'C:/Program Files (x86)/Git/bin/bash.exe', join(homedir(), 'AppData/Local/Programs/Git/bin/bash.exe')].find(existsSync) ?? 'bash'
   : 'bash');
-// colab: mesma resolução dos scripts (_env.sh) → caminho nativo
+// colab: mesma resolução dos scripts (_env.sh: COLAB_EXE → embutido → instalado) → caminho nativo
 // no Windows o COLAB_EXE do ambiente pode vir no formato do Git Bash (/c/...), que o processo nativo não abre
 const native = (p?: string) => WIN && p?.startsWith('/') ? spawnSyncH([BASH, '-c', 'cygpath -m "$1"', '_', p]).stdout.toString().trim() || p : p;
-const COLAB = native(process.env.COLAB_EXE) ?? (() => {
+const COLAB = pickColab(native(process.env.COLAB_EXE), homedir()) ?? (() => {
   const w = Bun.which('colab'); if (w) return w;
   // pasta de scripts do Python (pip --user / global) e ~/.local/bin (uv/pipx), sem depender do bash
   for (const py of WIN ? ['python', 'py', 'python3'] : ['python3', 'python']) {
@@ -179,6 +179,9 @@ async function selfUpdate() {
     const srcRoot = readdirSync(tmp).map((n) => join(tmp, n)).find((d) => existsSync(join(d, 'skill', 'SKILL.md')));
     if (!srcRoot) throw new Error('pacote da skill inválido');
     copyTree(join(srcRoot, 'skill'), SKILL_DIR);
+    // `colab` embutido da mesma release (não precisa de Python); release sem o pacote mantém o atual
+    const cliAsset = `colab-cli-${PLAT}.tar.gz`;
+    if (assets[cliAsset]) { await download(assets[cliAsset], join(tmp, cliAsset), { sha256: digests[cliAsset] }); installCli(join(tmp, cliAsset), homedir()); }
     rmSync(tmp, { recursive: true, force: true });
     for (const [, target] of plan) swap(target, target + '.new');
     upd.status = 'restarting'; event(`update ok -> ${upd.latest}, reiniciando`);
