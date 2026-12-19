@@ -85,3 +85,9 @@ test('build: usa a release mais recente do repositório do CLI (ignora rc e orde
   const r = Bun.spawnSync([Bun.which('python3') && !WIN ? 'python3' : 'python', '-c', code, join(REPO, 'scripts', 'build-colab-cli.py')], { stdin: Buffer.from(tags) });
   expect(r.stdout.toString().trim()).toBe('v0.10.0');
 });
+test('build: opções são achadas mesmo com a ajuda colorida (o GitHub Actions força cores)', () => {
+  const help = '\x1b[1m-\x1b[0m\x1b[1m-gpu\x1b[0m  <str>   \x1b[1m-\x1b[0m\x1b[1m-session\x1b[0m';
+  const code = 'import runpy,sys; print(runpy.run_path(sys.argv[1])["missing_options"](sys.stdin.read(), ["--gpu","--session","--tpu"]))';
+  const r = Bun.spawnSync([Bun.which('python3') && !WIN ? 'python3' : 'python', '-c', code, join(REPO, 'scripts', 'build-colab-cli.py')], { stdin: Buffer.from(help) });
+  expect(r.stdout.toString().trim()).toBe("['--tpu']");
+});

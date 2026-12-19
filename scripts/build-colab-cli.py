@@ -20,6 +20,12 @@ def latest_tag(ls_remote: str) -> str:
     return max(tags, key=lambda t: tuple(map(int, t[1:])))[0]
 
 
+def missing_options(help_text: str, opts: list) -> list:
+    """Opções que não aparecem na ajuda. Tira as cores antes: o CI as força e elas partem o nome da opção."""
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", help_text)
+    return [o for o in opts if o not in plain]
+
+
 def run(*args, **kw):
     return subprocess.run([str(a) for a in args], check=True, stdin=subprocess.DEVNULL, **kw)
 
@@ -42,7 +48,7 @@ def main(out: Path):
         env = {**os.environ, "NO_COLOR": "1", "COLUMNS": "200", "PYTHONIOENCODING": "utf-8"}
         for cmd, opts in NEEDS.items():
             text = run(exe, cmd, "--help", capture_output=True, encoding="utf-8", env=env).stdout
-            missing = [o for o in opts if o not in text]
+            missing = missing_options(text, opts)
             if missing:
                 sys.exit(f"o `colab {cmd}` de {ref} não tem mais: {', '.join(missing)}")
         (pkg / "VERSION").write_text(metadata.version("google-colab-cli") + "\n", encoding="utf-8")
