@@ -1,6 +1,7 @@
 // Funções do servidor sem estado nem efeito ao importar (testadas em tests/lib.test.ts).
 import { createHash } from 'node:crypto';
-import { cpSync, createWriteStream, existsSync, realpathSync, unlinkSync } from 'node:fs';
+import { cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 export type Config = { idleMin: number; rateAlert: number; autoStop: boolean };
 export const DEFAULTS: Config = { idleMin: 20, rateAlert: 10, autoStop: true };
@@ -76,4 +77,38 @@ export async function download(url: string, to: string, o: { sha256?: string; id
 /** Copia uma pasta por cima de outra. O destino pode ser junction/link (o cpSync sozinho recusa copiar por cima do link). */
 export function copyTree(src: string, dest: string) {
   cpSync(src, existsSync(dest) ? realpathSync(dest) : dest, { recursive: true, force: true });
+}
+
+// ---------- `colab` embutido: ~/.colab-control/colab-cli/<versão>/, com o arquivo `current` dizendo qual usar ----------
+const cliRoot = (home: string) => join(home, '.colab-control', 'colab-cli');
+const cliExe = process.platform === 'win32' ? 'colab.exe' : 'colab';
+const rdTrim = (f: string) => { try { return readFileSync(f, 'utf8').trim(); } catch { return ''; } };
+
+/** Caminho do `colab` embutido em uso, ou null. */
+export function bundledColab(home: string): string | null {
+  const v = rdTrim(join(cliRoot(home), 'current'));
+  const exe = v ? join(cliRoot(home), v, cliExe) : '';
+  return exe && existsSync(exe) ? exe : null;
+}
+
+/** COLAB_EXE do ambiente vale, menos quando aponta para um embutido: aí vale a versão atual (o servidor herda o env ao atualizar). */
+export function pickColab(env: string | undefined, home: string): string | undefined {
+  if (env && !env.replace(/\\/g, '/').includes('/.colab-control/colab-cli/')) return env;
+  return bundledColab(home) ?? env;
+}
+
+/** Instala o pacote (.tar.gz) numa pasta própria da versão: nunca sobrescreve um `colab` que pode estar em uso. */
+export function installCli(tgz: string, home: string) {
+  const root = cliRoot(home); mkdirSync(root, { recursive: true });
+  const tmp = mkdtempSync(join(root, '.novo-'));
+  try {
+    cpSync(tgz, join(tmp, 'cli.tgz'));
+    mkdirSync(join(tmp, 'x'));
+    // caminho relativo com cwd: o tar do Git trata "C:\\..." como host remoto
+    const r = Bun.spawnSync(['tar', '-xzf', '../cli.tgz'], { cwd: join(tmp, 'x'), windowsHide: true });
+    const v = rdTrim(join(tmp, 'x', 'VERSION'));
+    if (r.exitCode !== 0 || !/^[\w.+-]+$/.test(v) || !existsSync(join(tmp, 'x', cliExe))) throw new Error('pacote do colab inválido');
+    if (!existsSync(join(root, v, cliExe))) { rmSync(join(root, v), { recursive: true, force: true }); renameSync(join(tmp, 'x'), join(root, v)); }
+    writeFileSync(join(root, 'current'), v + '\n');
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
